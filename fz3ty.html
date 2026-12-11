@@ -180,7 +180,8 @@ input[type=text],input[type=email],input[type=password],select{
 
   <section id="play-area" aria-labelledby="match-state">
     <h2 id="match-state" tabindex="-1">ساحة اللعب</h2>
-    <div class="scoreboard">
+    <p id="teams-line" class="turn" hidden></p>
+    <div class="scoreboard" hidden>
       <div class="team" id="team-a-box">
         <h3 id="team-a-name">الفريق الأول</h3>
         <p class="hp" id="team-a-health">—</p>
@@ -1123,6 +1124,21 @@ function renderRoom() {
   el('team-a-health').textContent = g ? g.teams.A.health + ' من ' + g.teams.A.maxHealth : '—';
   el('team-b-health').textContent = g ? g.teams.B.health + ' من ' + g.teams.B.maxHealth : '—';
 
+  var playing = !!(Room.started && g);
+  var tline = el('teams-line');
+  if (tline) {
+    if (!playing) { tline.hidden = true; tline.textContent = ''; }
+    else {
+      var memA = Room.teamMembers('A').map(function (x) { return x.name; });
+      var memB = Room.teamMembers('B').map(function (x) { return x.name; });
+      var nA = Room.customNames.A || (memA.length ? memA.join(' و') : 'الفريق الأول');
+      var nB = Room.customNames.B || (memB.length ? memB.join(' و') : 'الفريق الثاني');
+      tline.hidden = false;
+      tline.textContent = nA + ': صحتهم ' + g.teams.A.health + ' من ' + g.teams.A.maxHealth + '. ' + nB + ': صحتهم ' + g.teams.B.health + ' من ' + g.teams.B.maxHealth + '.';
+    }
+  }
+  var sb = el('btn-stats');
+  if (sb) sb.hidden = !playing;
   var myTeam = Room.myTeam();
   el('team-a-box').classList.toggle('active', !!(g && !g.over && myTeam === 'A' && isMyTurn()));
   el('team-b-box').classList.toggle('active', !!(g && !g.over && myTeam === 'B' && isMyTurn()));
@@ -1216,6 +1232,21 @@ function selectCard(key) {
   var ctype = CONFIG.cards[key].type;
   if (ctype === 'heal' || ctype === 'block') { doPlay(null, key); return; }
   Room.pendingCard = key;
+  var playing = !!(Room.started && g);
+  var tline = el('teams-line');
+  if (tline) {
+    if (!playing) { tline.hidden = true; tline.textContent = ''; }
+    else {
+      var memA = Room.teamMembers('A').map(function (x) { return x.name; });
+      var memB = Room.teamMembers('B').map(function (x) { return x.name; });
+      var nA = Room.customNames.A || (memA.length ? memA.join(' و') : 'الفريق الأول');
+      var nB = Room.customNames.B || (memB.length ? memB.join(' و') : 'الفريق الثاني');
+      tline.hidden = false;
+      tline.textContent = nA + ': صحتهم ' + g.teams.A.health + ' من ' + g.teams.A.maxHealth + '. ' + nB + ': صحتهم ' + g.teams.B.health + ' من ' + g.teams.B.maxHealth + '.';
+    }
+  }
+  var sb = el('btn-stats');
+  if (sb) sb.hidden = !playing;
   var myTeam = Room.myTeam();
   var enemies = g.ring[E.otherTeam(myTeam)] || [];
   var tl = el('target-list');
@@ -1265,10 +1296,9 @@ function renderPlayers() {
     var tags = [];
     if (isOwner) tags.push('مالك الغرفة');
     if (p.id === 'me') tags.push('انت');
-    if (p.team) tags.push('فريق ' + Room.teamName(p.team));
     if (p.mutedChat) tags.push('مكتوم من الكتابة');
     if (p.mutedTalk) tags.push('مكتوم من التحدث');
-    var label = p.name + ' — ' + tags.join('، ');
+    var label = tags.length ? (p.name + ' — ' + tags.join('، ')) : p.name;
     if (Room.isOwner() && p.id !== 'me') {
       var b = document.createElement('button');
       b.type = 'button'; b.className = 'btn';
@@ -2284,4 +2314,4 @@ else boot();
 
 </script>
 </body>
-  </html>
+      </html>
