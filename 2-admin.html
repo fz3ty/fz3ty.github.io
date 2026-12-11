@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang='ar' dir='rtl'>
+<head>
+<meta charset='utf-8'>
+<meta name='viewport' content='width=device-width, initial-scale=1'>
+<title>لوحة الإدارة — فزعتي</title>
+<style>
+[hidden]{display:none !important}
+:root{
+  --bg:#14110f; --panel:#201b17; --panel2:#2a2320; --line:#4a3f37;
+  --fg:#f6f1e7; --muted:#c9bcae; --gold:#ffd166; --red:#ff6b5e; --green:#7ee081; --blue:#7ec8ff;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+html{color-scheme:dark}
+body{
+  background:var(--bg); color:var(--fg);
+  font-family:'SF Arabic','Geeza Pro','Segoe UI','Noto Naskh Arabic','Noto Sans Arabic',Tahoma,Arial,sans-serif;
+  font-size:1.22rem; line-height:1.8; padding:1rem 1rem 2rem; min-height:100vh;
+}
+main,section.screen{max-width:46rem; margin:0 auto}
+h1{font-size:1.9rem; color:var(--gold); margin:0 0 .8rem; width:fit-content; max-width:100%}
+h2{font-size:1.35rem; margin:.2rem 0 .6rem}
+label{display:block; margin:1rem 0 .3rem; font-weight:600}
+input[type=text],input[type=email],input[type=password],textarea{
+  display:block; width:100%; max-width:34rem; padding:.75rem; border-radius:.6rem;
+  border:2px solid var(--line); background:#0f0d0b; color:var(--fg);
+  font-family:inherit; font-size:1.1rem;
+}
+textarea{min-height:6rem}
+.btn{
+  display:block; width:100%; max-width:34rem; padding:.85rem 1rem; margin:.45rem 0;
+  background:var(--panel2); color:var(--fg); border:2px solid var(--line); border-radius:.7rem;
+  text-align:center; cursor:pointer; min-height:3rem; font-family:inherit; font-size:1.12rem;
+}
+.btn:hover{background:#332a25}
+.btn.primary{background:var(--gold); color:#1a1410; border-color:var(--gold); font-weight:700}
+.btn.danger{border-color:var(--red); color:#ffd7d2}
+.btn.small{display:inline-block; width:auto; max-width:none; padding:.45rem .9rem; min-height:2.5rem; font-size:1rem}
+:focus-visible{outline:3px solid var(--gold); outline-offset:3px}
+.hint{color:var(--muted); font-size:1rem}
+.row{background:var(--panel); border:2px solid var(--line); border-radius:.8rem; padding:.8rem 1rem; margin:.7rem 0; display:flex; flex-wrap:wrap; gap:.6rem; align-items:center; justify-content:space-between}
+.row .who{flex:1 1 14rem}
+.row .name{font-weight:700}
+.row .sub{color:var(--muted); font-size:.95rem}
+.stat{background:var(--panel); border:2px solid var(--line); border-radius:.8rem; padding:.7rem 1rem; margin:.6rem 0; display:flex; justify-content:space-between; gap:1rem}
+.stat .k{color:var(--muted)}
+.stat .v{font-weight:700; color:var(--gold)}
+.sr-only{position:absolute!important; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0}
+.skip{position:absolute; right:-999px; top:0; background:var(--gold); color:#1a1410; padding:.5rem 1rem; z-index:99}
+.skip:focus{right:.5rem; top:.5rem}
+.empty{color:var(--muted); margin:.8rem 0}
+#confirm{position:fixed; inset:0; background:rgba(0,0,0,.72); display:flex; align-items:center; justify-content:center; padding:1rem; z-index:50}
+#confirm .box{background:var(--panel); border:2px solid var(--red); border-radius:1rem; padding:1.1rem 1.2rem; max-width:32rem; width:100%}
+#confirm p{margin:.4rem 0 1rem}
+</style>
+</head>
+<body>
+<a class='skip' href='#main'>تخطي إلى المحتوى</a>
+<div id='live' class='sr-only' role='status' aria-live='assertive' aria-atomic='true'></div>
+
+<main id='main'>
+
+  <section id='scr-login' class='screen'>
+    <h1>لوحة الإدارة</h1>
+    <p class='hint'>الدخول بحساب صاحب اللعبة فقط.</p>
+    <label for='a-email'>البريد الإلكتروني</label>
+    <input id='a-email' type='email' autocomplete='username' inputmode='email'>
+    <label for='a-pass'>كلمة المرور</label>
+    <input id='a-pass' type='password' autocomplete='current-password'>
+    <button id='a-login' class='btn primary' type='button'>تسجيل الدخول</button>
+    <button id='a-google' class='btn' type='button'>تسجيل الدخول باستخدام جوجل</button>
+  </section>
+
+  <section id='scr-home' class='screen' hidden>
+    <h1>لوحة الإدارة</h1>
+    <div class='stat'><span class='k'>الحسابات</span><span class='v' id='st-accounts'>0</span></div>
+    <div class='stat'><span class='k'>الطاولات المفتوحة الآن</span><span class='v' id='st-tables'>0</span></div>
+    <div class='stat'><span class='k'>المتصلون الآن</span><span class='v' id='st-online'>0</span></div>
+    <div class='stat'><span class='k'>المحظورون</span><span class='v' id='st-bans'>0</span></div>
+    <button id='go-accounts' class='btn' type='button'>الحسابات</button>
+    <button id='go-bans' class='btn' type='button'>قائمة الحظر</button>
+    <button id='go-tables' class='btn' type='button'>الطاولات المفتوحة</button>
+    <button id='go-bcast' class='btn' type='button'>إرسال إعلان</button>
+    <button id='a-logout' class='btn danger' type='button'>خروج</button>
+  </section>
+
+  <section id='scr-accounts' class='screen' hidden>
+    <h1>الحسابات</h1>
+    <div id='accounts-box'></div>
+    <button id='accounts-back' class='btn' type='button'>رجوع</button>
+  </section>
+
+  <section id='scr-account' class='screen' hidden>
+    <h1>حساب اللاعب</h1>
+    <div id='acct-info' class='row'><div class='who'><div class='name' id='acct-name'></div><div class='sub' id='acct-sub'></div></div></div>
+    <label for='acct-dname'>الاسم الظاهر</label>
+    <input id='acct-dname' type='text'>
+    <label for='acct-user'>اسم المستخدم</label>
+    <input id='acct-user' type='text'>
+    <button id='acct-save' class='btn primary' type='button'>حفظ التغييرات</button>
+    <button id='acct-ban' class='btn danger' type='button'>حظر هذا اللاعب</button>
+    <button id='acct-unban' class='btn' type='button'>رفع الحظر عن هذا اللاعب</button>
+    <button id='acct-wipe' class='btn danger' type='button'>حذف بيانات الحساب</button>
+    <p class='hint'>حذف البيانات يزيل الاسم واسم المستخدم وكل ما يتصل بهذا الحساب من اللعبة. تسجيل الدخول نفسه لا يُحذف من هنا.</p>
+    <button id='acct-back' class='btn' type='button'>رجوع</button>
+  </section>
+
+  <section id='scr-bans' class='screen' hidden>
+    <h1>قائمة الحظر</h1>
+    <div id='bans-box'></div>
+    <button id='bans-back' class='btn' type='button'>رجوع</button>
+  </section>
+
+  <section id='scr-tables' class='screen' hidden>
+    <h1>الطاولات المفتوحة</h1>
+    <div id='tables-box'></div>
+    <button id='tables-back' class='btn' type='button'>رجوع</button>
+  </section>
+
+  <section id='scr-bcast' class='screen' hidden>
+    <h1>إرسال إعلان</h1>
+    <label for='bcast-text'>نص الإعلان</label>
+    <textarea id='bcast-text' rows='4'></textarea>
+    <button id='bcast-send' class='btn primary' type='button'>إرسال الإعلان</button>
+    <button id='bcast-back' class='btn' type='button'>رجوع</button>
+  </section>
+
+</main>
+
+<div id='confirm' hidden role='dialog' aria-modal='true' aria-labelledby='confirm-title'>
+  <div class='box'>
+    <h2 id='confirm-title' tabindex='-1'>تأكيد</h2>
+    <p id='confirm-text'></p>
+    <button id='confirm-no' class='btn primary' type='button'>إلغاء</button>
+    <button id='confirm-yes' class='btn danger' type='button'>تأكيد</button>
+  </div>
+</div>
+
+<script src='https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js'></script>
+<script src='https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js'></script>
+<script src='https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js'></script>
+<script>window.FB_CONFIG={"projectId":"fz3ty-93ea0","appId":"1:532656057531:web:cbaa85e0a110a7b232cd9e","apiKey":"AIzaSyDHBB3U55889d6qIF7kZOAxnE73kYpeNio","authDomain":"fz3ty-93ea0.firebaseapp.com","storageBucket":"fz3ty-93ea0.firebasestorage.app","messagingSenderId":"532656057531","webAppName":"fz3ty-web","plan":"Spark (no cost)","note":"public client config, safe to embed; RTDB databaseURL still to be added after creating the Realtime Database"};</script>
+<script>'use strict';
+/* ============================================================================
+   فزعتي — لوحة الإدارة
+   صفحة واحدة، عربية، لقارئ الشاشة، بدون ماوس، وبدون رسائل حالة مرئية.
+   كل عمل خطير يمر على نافذة تأكيد، وزر الإلغاء هو الذي يستقبل التركيز.
+   ============================================================================ */
+var ADMIN_UID = 'u6IPWkIPxaSa2zlbT3YpuxZ3XBg1';
+
+var db = null, auth = null;
+var state = {
+  screen: 'login',
+  accounts: [],
+  bans: {},
+  tables: {},
+  current: null,
+  busy: false
+};
+
+function el(id) { return document.getElementById(id); }
+
+function say(text) {
+  var box = el('live');
+  if (!box) return;
+  box.textContent = '';
+  setTimeout(function () { box.textContent = text || ''; }, 30);
+}
+
+function show(name) {
+  ['login', 'home', 'accounts', 'account', 'bans', 'tables', 'bcast'].forEach(function (n) {
+    var s = el('scr-' + n);
+    if (s) s.hidden = (n !== name);
+  });
+  state.screen = name;
+  var sec = el('scr-' + name);
+  var h = sec && sec.querySelector('h1');
+  if (h) { h.setAttribute('tabindex', '-1'); try { h.focus(); } catch (e) {} }
+  if (name === 'home') renderStats();
+}
+
+/* ------------- نافذة التأكيد ------------- */
+var confirmCb = null;
+function ask(text, cb) {
+  confirmCb = cb;
+  el('confirm-text').textContent = text;
+  el('confirm').hidden = false;
+  say(text + ' اضغط إلغاء للإلغاء، أو تأكيد للمتابعة.');
+  try { el('confirm-no').focus(); } catch (e) {}
+}
+function closeConfirm() {
+  el('confirm').hidden = true;
+  confirmCb = null;
+  var back = el('scr-' + state.screen);
+  var h = back && back.querySelector('h1');
+  if (h) { try { h.focus(); } catch (e) {} }
+}
+
+function row(who, sub, buttons) {
+  var d = document.createElement('div');
+  d.className = 'row';
+  var w = document.createElement('div');
+  w.className = 'who';
+  var n = document.createElement('div');
+  n.className = 'name';
+  n.textContent = who;
+  w.appendChild(n);
+  if (sub) {
+    var s = document.createElement('div');
+    s.className = 'sub';
+    s.textContent = sub;
+    w.appendChild(s);
+  }
+  d.appendChild(w);
+  (buttons || []).forEach(function (b) {
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn small' + (b.danger ? ' danger' : '');
+    btn.textContent = b.label;
+    btn.onclick = b.onclick;
+    d.appendChild(btn);
+  });
+  return d;
+}
+
+function emptyBox(box, text) {
+  box.innerHTML = '';
+  var p = document.createElement('p');
+  p.className = 'empty';
+  p.textContent = text;
+  box.appendChild(p);
+}
+
+function errText(e) { return (e && e.code) ? e.code : 'خطأ'; }
+
+/* ---------------- الدخول ---------------- */
+function init() {
+  try {
+    firebase.initializeApp(window.FB_CONFIG);
+    auth = firebase.auth();
+    db = firebase.database();
+  } catch (e) { say('تعذر تشغيل الصفحة.'); return; }
+
+  auth.onAuthStateChanged(function (user) {
+    if (!user) { show('login'); return; }
+    if (user.uid !== ADMIN_UID) {
+      say('هذه اللوحة لحساب صاحب اللعبة فقط.');
+      auth.signOut();
+      show('login');
+      return;
+    }
+    bindData();
+    show('home');
+  });
+
+  el('a-login').onclick = function () {
+    var email = (el('a-email').value || '').trim();
+    var pass = el('a-pass').value || '';
+    if (!email || !pass) { say('اكتب البريد وكلمة المرور.'); return; }
+    auth.signInWithEmailAndPassword(email, pass).catch(function (e) {
+      say('تعذر تسجيل الدخول. ' + errText(e));
+    });
+  };
+  el('a-pass').onkeydown = function (ev) { if (ev.key === 'Enter') el('a-login').click(); };
+  el('a-google').onclick = function () {
+    auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(function (e) {
+      say('تعذر الدخول بجوجل. ' + errText(e));
+    });
+  };
+  el('a-logout').onclick = function () {
+    ask('هل تريد الخروج من اللوحة؟', function () { auth.signOut(); say('خرجت.'); });
+  };
+
+  el('go-accounts').onclick = function () { renderAccounts(); show('accounts'); };
+  el('go-bans').onclick = function () { renderBans(); show('bans'); };
+  el('go-tables').onclick = function () { renderTables(); show('tables'); };
+  el('go-bcast').onclick = function () { show('bcast'); setTimeout(function () { el('bcast-text').focus(); }, 60); };
+
+  el('accounts-back').onclick = function () { show('home'); };
+  el('bans-back').onclick = function () { show('home'); };
+  el('tables-back').onclick = function () { show('home'); };
+  el('bcast-back').onclick = function () { show('home'); };
+  el('acct-back').onclick = function () { renderAccounts(); show('accounts'); };
+
+  el('bcast-send').onclick = sendBroadcast;
+  el('acct-save').onclick = saveAccount;
+  el('acct-ban').onclick = function () { if (state.current) confirmBan(state.current, true); };
+  el('acct-unban').onclick = function () { if (state.current) confirmBan(state.current, false); };
+  el('acct-wipe').onclick = function () { if (state.current) confirmWipe(state.current); };
+
+  el('confirm-no').onclick = closeConfirm;
+  el('confirm-yes').onclick = function () {
+    var cb = confirmCb;
+    closeConfirm();
+    if (cb) cb();
+  };
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape' && !el('confirm').hidden) { closeConfirm(); }
+  });
+}
+
+/* ---------------- البيانات ---------------- */
+function bindData() {
+  db.ref('bans').on('value', function (snap) {
+    state.bans = snap.val() || {};
+    if (state.screen === 'bans') renderBans();
+    if (state.screen === 'accounts') renderAccounts();
+    if (state.screen === 'home') renderStats();
+  });
+  db.ref('lobby').on('value', function (snap) {
+    state.tables = snap.val() || {};
+    if (state.screen === 'tables') renderTables();
+    if (state.screen === 'home') renderStats();
+  });
+  loadAccounts();
+}
+
+function loadAccounts() {
+  return db.ref('usernames').once('value').then(function (snap) {
+    var names = snap.val() || {};
+    var list = Object.keys(names).map(function (u) { return { uid: names[u], username: u }; });
+    var seen = {};
+    list = list.filter(function (p) {
+      if (!p.uid || seen[p.uid]) return false;
+      seen[p.uid] = 1;
+      return true;
+    });
+    state.accounts = list;
+    return Promise.all(list.map(function (p) {
+      return db.ref('users/' + p.uid).once('value').then(function (s) {
+        var v = s.val() || {};
+        p.name = v.name || '';
+        p.gender = v.gender || '';
+        p.online = !!v.online;
+      }).catch(function () { p.name = ''; });
+    }));
+  }).then(function () {
+    if (state.screen === 'accounts') renderAccounts();
+    if (state.screen === 'home') renderStats();
+  }).catch(function (e) {
+    say('تعذر قراءة الحسابات. ' + errText(e));
+  });
+}
+
+function renderStats() {
+  var online = state.accounts.filter(function (p) { return p.online; }).length;
+  if (el('st-accounts')) el('st-accounts').textContent = String(state.accounts.length);
+  if (el('st-tables')) el('st-tables').textContent = String(Object.keys(state.tables).length);
+  if (el('st-online')) el('st-online').textContent = String(online);
+  if (el('st-bans')) el('st-bans').textContent = String(Object.keys(state.bans).length);
+}
+
+/* ---------------- الحسابات ---------------- */
+function renderAccounts() {
+  var box = el('accounts-box');
+  if (!box) return;
+  box.innerHTML = '';
+  if (!state.accounts.length) { emptyBox(box, 'لا توجد حسابات.'); return; }
+  state.accounts.slice().sort(function (a, b) {
+    return String(a.name || a.username).localeCompare(String(b.name || b.username), 'ar');
+  }).forEach(function (p) {
+    var banned = !!state.bans[p.uid];
+    var label = p.name || p.username;
+    var sub = '@' + p.username + (p.online ? ' — متصل الآن' : '') + (banned ? ' — محظور' : '');
+    box.appendChild(row(label, sub, [{
+      label: 'فتح الحساب',
+      onclick: function () { openAccount(p.uid); }
+    }]));
+  });
+}
+
+function openAccount(uid) {
+  var p = null;
+  state.accounts.forEach(function (x) { if (x.uid === uid) p = x; });
+  if (!p) { say('الحساب غير موجود.'); return; }
+  state.current = p;
+  el('acct-name').textContent = p.name || p.username;
+  el('acct-sub').textContent = '@' + p.username + (p.online ? ' — متصل الآن' : '') + (state.bans[uid] ? ' — محظور' : '');
+  el('acct-dname').value = p.name || '';
+  el('acct-user').value = p.username || '';
+  el('acct-ban').hidden = !!state.bans[uid];
+  el('acct-unban').hidden = !state.bans[uid];
+  show('account');
+}
+
+function saveAccount() {
+  var p = state.current;
+  if (!p) return;
+  var name = (el('acct-dname').value || '').trim();
+  var user = (el('acct-user').value || '').trim();
+  if (!name) { say('اكتب الاسم الظاهر.'); return; }
+  if (!user) { say('اكتب اسم المستخدم.'); return; }
+  var jobs = [];
+  if (name !== (p.name || '')) {
+    jobs.push(db.ref('users/' + p.uid + '/name').set(name));
+  }
+  if (user !== (p.username || '')) {
+    jobs.push(db.ref('usernames/' + user).set(p.uid).then(function () {
+      return db.ref('usernames/' + p.username).remove();
+    }).then(function () {
+      return db.ref('users/' + p.uid + '/username').set(user);
+    }));
+  }
+  if (!jobs.length) { say('لا يوجد تغيير.'); return; }
+  Promise.all(jobs).then(function () {
+    p.name = name;
+    p.username = user;
+    openAccount(p.uid);
+    loadAccounts();
+    say('حُفظت بيانات الحساب.');
+  }).catch(function (e) {
+    say('تعذر الحفظ. ' + errText(e));
+  });
+}
+
+function confirmBan(p, doBan) {
+  var label = p.name || p.username;
+  var text = doBan ? ('حظر ' + label + '؟ لن يستطيع الدخول إلى الطاولات.') : ('رفع الحظر عن ' + label + '؟');
+  ask(text, function () {
+    var op = doBan
+      ? db.ref('bans/' + p.uid).set({ name: label, username: p.username, by: ADMIN_UID, ts: Date.now() })
+      : db.ref('bans/' + p.uid).remove();
+    op.then(function () {
+      say(doBan ? ('حُظر ' + label + '.') : ('رُفع الحظر عن ' + label + '.'));
+      openAccount(p.uid);
+    }).catch(function (e) { say('تعذر تنفيذ الطلب. ' + errText(e)); });
+  });
+}
+
+function confirmWipe(p) {
+  var label = p.name || p.username;
+  ask('حذف بيانات ' + label + '؟ سيُزال اسمه واسم المستخدم وكل ما يتصل به، ولا يمكن التراجع.', function () {
+    var uid = p.uid;
+    var jobs = [
+      db.ref('users/' + uid).remove(),
+      db.ref('usernames/' + p.username).remove(),
+      db.ref('friends/' + uid).remove(),
+      db.ref('requests/' + uid).remove(),
+      db.ref('dmInbox/' + uid).remove(),
+      db.ref('myInvites/' + uid).remove(),
+      db.ref('bans/' + uid).remove()
+    ];
+    Promise.all(jobs).then(function () {
+      say('حُذفت بيانات ' + label + '.');
+      state.current = null;
+      return loadAccounts();
+    }).then(function () {
+      renderAccounts();
+      show('accounts');
+    }).catch(function (e) { say('تعذر الحذف. ' + errText(e)); });
+  });
+}
+
+/* ---------------- قائمة الحظر ---------------- */
+function renderBans() {
+  var box = el('bans-box');
+  if (!box) return;
+  box.innerHTML = '';
+  var uids = Object.keys(state.bans);
+  if (!uids.length) { emptyBox(box, 'قائمة الحظر فارغة.'); return; }
+  uids.forEach(function (uid) {
+    var b = state.bans[uid] || {};
+    var label = b.name || b.username || uid;
+    box.appendChild(row(label, b.username ? '@' + b.username : '', [{
+      label: 'رفع الحظر',
+      onclick: function () {
+        ask('رفع الحظر عن ' + label + '؟', function () {
+          db.ref('bans/' + uid).remove().then(function () { say('رُفع الحظر عن ' + label + '.'); })
+            .catch(function (e) { say('تعذر رفع الحظر. ' + errText(e)); });
+        });
+      }
+    }]));
+  });
+}
+
+/* ---------------- الطاولات ---------------- */
+function renderTables() {
+  var box = el('tables-box');
+  if (!box) return;
+  box.innerHTML = '';
+  var codes = Object.keys(state.tables);
+  if (!codes.length) { emptyBox(box, 'لا توجد طاولات مفتوحة.'); return; }
+  codes.sort(function (a, b) { return (state.tables[b].ts || 0) - (state.tables[a].ts || 0); });
+  codes.forEach(function (code) {
+    var t = state.tables[code] || {};
+    box.appendChild(row('طاولة ' + code, 'صاحبها ' + (t.ownerName || 'لاعب'), [{
+      label: 'إغلاق الطاولة',
+      danger: true,
+      onclick: function () {
+        ask('إغلاق الطاولة ' + code + '؟ سيخرج من فيها.', function () {
+          Promise.all([
+            db.ref('rooms/' + code).remove(),
+            db.ref('lobby/' + code).remove()
+          ]).then(function () { say('أُغلقت الطاولة ' + code + '.'); })
+            .catch(function (e) { say('تعذر إغلاق الطاولة. ' + errText(e)); });
+        });
+      }
+    }]));
+  });
+}
+
+/* ---------------- الإعلان ---------------- */
+function sendBroadcast() {
+  var text = (el('bcast-text').value || '').trim();
+  if (!text) { say('اكتب نص الإعلان أولاً.'); return; }
+  if (state.busy) return;
+  state.busy = true;
+  db.ref('broadcast').set({ text: text, ts: Date.now(), by: ADMIN_UID }).then(function () {
+    el('bcast-text').value = '';
+    state.busy = false;
+    say('أُرسل الإعلان.');
+  }).catch(function (e) {
+    state.busy = false;
+    say('تعذر إرسال الإعلان. ' + errText(e));
+  });
+}
+
+window.addEventListener('error', function () { say('حدث خطأ في الصفحة.'); });
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+else init();
+</script>
+</body>
+</html>
