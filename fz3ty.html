@@ -1858,6 +1858,7 @@ else boot();
 
   /* ---------------- الغرفة ---------------- */
   function detach() {
+    if (window.FBVoice) { try { FBVoice.stop(); } catch (e) {} }
     State.handlers.forEach(function (h) { try { h.ref.off(h.type, h.cb); } catch (e) {} });
     State.handlers = [];
     if (State.roomRef && State.uid) {
@@ -1910,6 +1911,7 @@ else boot();
       }
       Room.apply({ type: 'join', player: { id: id, name: v.name } });
       if (v.team) { var jp = Room.playerById(id); if (jp) { jp.team = v.team; renderPlayers(); renderRoom(); } }
+      if (Room.mic && window.FBVoice) FBVoice.addPeer(inId(snap.key));
     });
     track(ref.child('players'), 'child_removed', function (snap) {
       var id = inId(snap.key);
@@ -2030,6 +2032,20 @@ else boot();
 
     setMic: function (on) {
       if (State.roomRef && State.uid) State.roomRef.child('players/' + State.uid).update({ mic: !!on });
+      if (window.FBVoice && State.roomRef && State.uid) {
+        if (on) {
+          var peerUids = Room.players.filter(function (p) { return p.id !== 'me'; })
+            .map(function (p) { return outId(p.id); }).filter(Boolean);
+          FBVoice.start(State.roomRef, State.uid, peerUids).then(function () {
+            FBVoice.mute(false);
+          }).catch(function (e) {
+            say('مش قادر أشغل الميكروفون. اتأكد من إذن الميكروفون في المتصفح.');
+            Snd.play('mic-off');
+          });
+        } else {
+          FBVoice.mute(true);
+        }
+      }
     },
 
     setMute: function (targetId, chat, talk) {
@@ -2056,6 +2072,7 @@ else boot();
     },
 
     code: function () { return State.code; },
+    _state: function () { return State; },
     uid: function () { return State.uid; }
   };
 
@@ -2090,6 +2107,179 @@ else boot();
   });
 
   window.Net = FB;
+})();
+
+/* ============================================================================
+   المحادثة الصوتية — WebRTC بين اللاعبين، والسيرفر بيوصل بيانات الاتصال بس
+   ============================================================================ */
+(function () {
+  if (!window.FBNet) return;
+  var peers = {};
+  var localStream = null;
+  var roomRef = null;
+  var myUid = null;
+  var listening = false;
+
+  function cfg() { return { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }] }; }
+
+  function ensureStream() {
+    if (localStream) return Promise.resolve(localStream);
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return Promise.reject(new Error('no-mic'));
+    return navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
+      .then(function (s) { localStream = s; return s; });
+  }
+
+  function dbg(m) { var a = window.__vd = window.__vd || []; a.push(m); if (a.length > 60) a.shift(); }
+
+  function makePeer(other) {
+    if (peers[other]) return peers[other];
+    var pc = new RTCPeerConnection(cfg());
+    var p = { pc: pc, pending: [], audio: null, uid: other, seen: {}, lastOffer: '', lastAnswer: '' };
+    peers[other] = p;
+    if (localStream) localStream.getTracks().forEach(function (t) { pc.addTrack(t, localStream); });
+    pc.onicecandidate = function (e) {
+      if (!e.candidate || !roomRef) return;
+      roomRef.child('rtc/' + other + '/' + myUid + '/cand').push({ from: myUid, cand: e.candidate.toJSON() });
+    };
+    pc.ontrack = function (e) {
+      var stream = e.streams[0] || new MediaStream([e.track]);
+      if (!p.audio) {
+        p.audio = document.createElement('audio');
+        p.audio.autoplay = true;
+        p.audio.setAttribute('playsinline', '');
+        p.audio.style.display = 'none';
+        document.body.appendChild(p.audio);
+      }
+      p.audio.srcObject = stream;
+      var pr = p.audio.play();
+      if (pr && pr.catch) pr.catch(function () {});
+      dbg('track:' + other.slice(0, 4));
+    };
+    pc.onconnectionstatechange = function () { dbg('cs:' + other.slice(0, 4) + ':' + pc.connectionState); };
+    return p;
+  }
+
+  function flush(p) {
+    var q = p.pending; p.pending = [];
+    q.forEach(function (c) { p.pc.addIceCandidate(c).catch(function () {}); });
+  }
+
+  function sendOffer(other) {
+    var p = makePeer(other);
+    return p.pc.createOffer()
+      .then(function (o) { return p.pc.setLocalDescription(o); })
+      .then(function () {
+        p.lastOffer = JSON.stringify(p.pc.localDescription.toJSON());
+        roomRef.child('rtc/' + other + '/' + myUid + '/offer').set({ from: myUid, sdp: p.pc.localDescription.toJSON() });
+        dbg('offered:' + other.slice(0, 4));
+      })
+      .catch(function (e) { dbg('offer-err:' + (e && e.message)); });
+  }
+
+  function handleOffer(other, offer) {
+    var p = peers[other] || makePeer(other);
+    if (p.pc.remoteDescription) return;
+    p.pc.setRemoteDescription(new RTCSessionDescription(offer.sdp))
+      .then(function () { return p.pc.createAnswer(); })
+      .then(function (a) { return p.pc.setLocalDescription(a); })
+      .then(function () {
+        roomRef.child('rtc/' + other + '/' + myUid + '/answer').set({ from: myUid, sdp: p.pc.localDescription.toJSON() });
+        flush(p);
+        dbg('answered:' + other.slice(0, 4));
+      })
+      .catch(function (e) { dbg('answer-err:' + (e && e.message)); });
+  }
+
+  function listen() {
+    if (listening || !roomRef || !myUid) return;
+    listening = true;
+    roomRef.child('rtc/' + myUid).on('value', function (snap) {
+      var all = snap.val() || {};
+      Object.keys(all).forEach(function (other) {
+        var node = all[other] || {};
+        var p = peers[other];
+        if (node.offer && node.offer.from && node.offer.from !== myUid) {
+          var sig = JSON.stringify(node.offer.sdp);
+          if (sig !== (p && p.lastOffer)) {
+            if (p) p.lastOffer = sig;
+            handleOffer(other, node.offer);
+          }
+        }
+        if (node.answer && node.answer.from && node.answer.from !== myUid && peers[other]) {
+          var q = peers[other];
+          var asig = JSON.stringify(node.answer.sdp);
+          if (asig !== q.lastAnswer && q.pc.signalingState === 'have-local-offer') {
+            q.lastAnswer = asig;
+            q.pc.setRemoteDescription(new RTCSessionDescription(node.answer.sdp))
+              .then(function () { flush(q); dbg('remote-ok:' + other.slice(0, 4)); })
+              .catch(function (e) { dbg('sdp-ans-err:' + (e && e.message)); });
+          }
+        }
+        if (node.cand && peers[other]) {
+          var pc2 = peers[other];
+          Object.keys(node.cand).forEach(function (k) {
+            if (pc2.seen[k]) return;
+            pc2.seen[k] = 1;
+            var v = node.cand[k];
+            if (!v || !v.cand || v.from === myUid) return;
+            var c = new RTCIceCandidate(v.cand);
+            if (!pc2.pc.remoteDescription || !pc2.pc.remoteDescription.type) pc2.pending.push(c);
+            else pc2.pc.addIceCandidate(c).catch(function () {});
+          });
+        }
+      });
+    });
+  }
+
+  window.FBVoice = {
+    start: function (ref, uid, peerUids) {
+      roomRef = ref; myUid = uid;
+      listen();
+      return ensureStream().then(function () {
+        (peerUids || []).forEach(function (u) { if (u && u !== myUid) FBVoice.addPeer(u); });
+        return true;
+      });
+    },
+    addPeer: function (other) {
+      if (!roomRef || !myUid || !other || other === myUid) return;
+      var p = peers[other];
+      if (!p) { if (myUid < other) sendOffer(other); return; }
+      if (localStream && !p.pc.getSenders().some(function (s) { return s.track; })) {
+        localStream.getTracks().forEach(function (t) { p.pc.addTrack(t, localStream); });
+      }
+      if (myUid < other && !p.pc.remoteDescription && p.pc.signalingState === 'stable' && !p.lastOffer) sendOffer(other);
+    },
+    mute: function (muted) {
+      if (localStream) localStream.getAudioTracks().forEach(function (t) { t.enabled = !muted; });
+    },
+    stop: function () {
+      Object.keys(peers).forEach(function (u) {
+        try { peers[u].pc.close(); } catch (e) {}
+        if (peers[u].audio) peers[u].audio.remove();
+        delete peers[u];
+      });
+      if (localStream) { localStream.getTracks().forEach(function (t) { t.stop(); }); localStream = null; }
+      if (roomRef && myUid) { try { roomRef.child('rtc/' + myUid).remove(); } catch (e) {} }
+      roomRef = null; myUid = null; listening = false;
+    },
+    state: function () {
+      var o = {};
+      Object.keys(peers).forEach(function (u) { o[u.slice(0, 4)] = peers[u].pc.connectionState + '/' + peers[u].pc.iceConnectionState; });
+      return o;
+    },
+    stats: function () {
+      var out = [];
+      var jobs = Object.keys(peers).map(function (u) {
+        return peers[u].pc.getStats().then(function (rep) {
+          rep.forEach(function (r) {
+            if (r.type === 'inbound-rtp' && r.kind === 'audio') out.push({ peer: u.slice(0, 4), dir: 'in', bytes: r.bytesReceived || 0, packets: r.packetsReceived || 0 });
+            if (r.type === 'outbound-rtp' && r.kind === 'audio') out.push({ peer: u.slice(0, 4), dir: 'out', bytes: r.bytesSent || 0, packets: r.packetsSent || 0 });
+          });
+        }).catch(function () {});
+      });
+      return Promise.all(jobs).then(function () { return out; });
+    }
+  };
 })();
 
 </script>
