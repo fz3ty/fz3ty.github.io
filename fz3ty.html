@@ -317,6 +317,10 @@ input[type=text],input[type=email],input[type=password],select{
     <button id="chat-send" class="btn" type="button">إرسال</button>
   </div>
 </div>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script>window.FB_CONFIG={"projectId":"fz3ty-93ea0","appId":"1:532656057531:web:cbaa85e0a110a7b232cd9e","apiKey":"AIzaSyDHBB3U55889d6qIF7kZOAxnE73kYpeNio","authDomain":"fz3ty-93ea0.firebaseapp.com","storageBucket":"fz3ty-93ea0.firebasestorage.app","messagingSenderId":"532656057531","webAppName":"fz3ty-web","plan":"Spark (no cost)","note":"public client config, safe to embed; RTDB databaseURL still to be added after creating the Realtime Database"};</script>
 <script>
 /* ============================================================================
    فزعتي — محرك اللعبة (منطق خالص، بدون واجهة)
@@ -1437,6 +1441,20 @@ function doLogin() {
   var pass = el('login-password').value;
   msg('login-msg', '');
   if (!email || !pass) { msg('login-msg', 'اكتب البريد الإلكتروني وكلمة المرور.'); say('اكتب البريد الإلكتروني وكلمة المرور.'); return; }
+  if (window.FBAuth) {
+    var busy = 'بفتح حسابك على السيرفر.';
+    msg('login-msg', busy); say(busy);
+    FBAuth.login(email, pass).then(function (acc) {
+      msg('login-msg', '');
+      loginAs(acc);
+    }).catch(function (e) {
+      var t = FBAuth.errText(e);
+      msg('login-msg', t); say(t);
+      el('login-password').value = '';
+      el('login-password').focus();
+    });
+    return;
+  }
   var acc = Store.find(email);
   if (!acc) {
     el('su-email').value = email;
@@ -1467,6 +1485,18 @@ function doSignup() {
   if (!email || email.indexOf('@') === -1) { msg('su-msg', 'اكتب بريد إلكتروني صح.'); el('su-email').focus(); return; }
   if (!pass || pass.length < 3) { msg('su-msg', 'كلمة المرور لازم تكون 3 حروف على الأقل.'); el('su-password').focus(); return; }
   if (!gender) { msg('su-msg', 'اختار الجنس.'); el('su-gender').focus(); say('اختار الجنس.'); return; }
+  if (window.FBAuth) {
+    var busy = 'بعمل حسابك على السيرفر.';
+    msg('su-msg', busy); say(busy);
+    FBAuth.signup(name, email, pass, gender).then(function (acc) {
+      msg('su-msg', 'الحساب اتعمل.', true);
+      loginAs(acc);
+    }).catch(function (e) {
+      var t = FBAuth.errText(e);
+      msg('su-msg', t); say(t);
+    });
+    return;
+  }
   if (Store.find(email)) { msg('su-msg', 'في حساب بالبريد ده، سجل دخول.'); say('في حساب بالبريد ده، سجل دخول.'); return; }
   var acc = { name: name, email: email, pass: hashPass(pass), gender: gender, created: Date.now() };
   Store.add(acc);
@@ -1475,6 +1505,15 @@ function doSignup() {
 }
 
 function doGoogle() {
+  if (window.FBAuth) {
+    var busy = 'بفتح تسجيل الدخول بجوجل.';
+    msg('login-msg', busy); say(busy);
+    FBAuth.google().then(function (acc) { msg('login-msg', ''); loginAs(acc); }).catch(function (e) {
+      var t = FBAuth.errText(e);
+      msg('login-msg', t); say(t);
+    });
+    return;
+  }
   var acc = Store.find('google@demo.local');
   if (!acc) {
     acc = { name: 'حساب جوجل', email: 'google@demo.local', pass: hashPass('google-demo'), gender: '—', created: Date.now() };
@@ -1540,7 +1579,8 @@ function wire() {
   el('btn-profile').addEventListener('click', openProfile);
   el('btn-logout').addEventListener('click', function () {
     Dialog.closeAll();
-    Room.reset();
+    if (window.FBNet) { FBNet.leave(); } else { Room.reset(); }
+    if (window.FBAuth) { FBAuth.logout(); }
     App.user = null;
     el('login-password').value = '';
     showScreen('login');
@@ -1549,6 +1589,11 @@ function wire() {
 
   el('btn-create-room').addEventListener('click', function () {
     showScreen('room');
+    if (window.FBNet) {
+      say('بفتح الغرفة على السيرفر.');
+      FBNet.createRoom(App.user, function (e) { say('مش قادر أفتح الغرفة. اتأكد من النت.'); showScreen('home'); });
+      return;
+    }
     Room.create(App.user);
   });
   el('btn-join-room').addEventListener('click', function () {
@@ -1561,6 +1606,14 @@ function wire() {
     if (code.length < 3) { msg('join-msg', 'اكتب كود الغرفة (3 أرقام على الأقل).'); say('اكتب كود الغرفة.'); return; }
     Dialog.close();
     showScreen('room');
+    if (window.FBNet) {
+      say('بدور على الغرفة.');
+      FBNet.joinRoom(App.user, code, function (t) {
+        say(t);
+        showScreen('home');
+      });
+      return;
+    }
     Room.joinSimulated(App.user, code);
   });
   el('join-code').addEventListener('keydown', function (e) {
@@ -1691,6 +1744,11 @@ function wire() {
 
 function boot() {
   Live.init();
+  if (window.FBAuth) {
+    FBAuth.onChange(function (acc) {
+      if (acc && !App.user) { loginAs(acc); }
+    });
+  }
   var s = Store.settings();
   if (s.sounds === false) Snd.enabled = false;
   if (s.volume) Snd.volume = s.volume;
@@ -1701,6 +1759,339 @@ function boot() {
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
 else boot();
 
+/* ============================================================================
+   فزعتي — طبقة السيرفر (Firebase Auth + Realtime Database)
+   بتحل محل Store و Net في نسخة الأوفلاين. الأحداث بتتبعت زي ما هي،
+   والمعرّف المحلي 'me' بيتبدل بـ uid بتاع اللاعب عند الإرسال والعكس عند الاستقبال.
+   ============================================================================ */
+(function () {
+  if (!window.firebase || !window.FB_CONFIG) return;
+
+  firebase.initializeApp(window.FB_CONFIG);
+  var auth = firebase.auth();
+  var db = firebase.database();
+
+  var State = { waitGame: false, uid: null, roomRef: null, code: '', handlers: [], peerUid: null };
+
+  /* ---------------- الحسابات ---------------- */
+  function profileOf(u) {
+    return db.ref('users/' + u.uid).get().then(function (snap) {
+      var p = snap.val() || {};
+      return { id: u.uid, name: p.name || (u.displayName || (u.email || '').split('@')[0]), email: u.email, gender: p.gender || '' };
+    });
+  }
+
+  window.FBAuth = {
+    current: null,
+    onChange: function (cb) {
+      auth.onAuthStateChanged(function (u) {
+        if (!u) { window.FBAuth.current = null; cb(null); return; }
+        profileOf(u).then(function (acc) { window.FBAuth.current = acc; cb(acc); });
+      });
+    },
+    login: function (email, pass) {
+      return auth.signInWithEmailAndPassword(email, pass).then(function (cred) { return profileOf(cred.user); });
+    },
+    signup: function (name, email, pass, gender) {
+      return auth.createUserWithEmailAndPassword(email, pass).then(function (cred) {
+        return db.ref('users/' + cred.user.uid).set({ name: name, gender: gender, createdAt: Date.now() }).then(function () {
+          return cred.user.updateProfile({ displayName: name }).catch(function () {});
+        }).then(function () {
+          return { id: cred.user.uid, name: name, email: email, gender: gender };
+        });
+      });
+    },
+    google: function () {
+      var provider = new firebase.auth.GoogleAuthProvider();
+      return auth.signInWithPopup(provider).then(function (cred) { return profileOf(cred.user); });
+    },
+    logout: function () { return auth.signOut(); },
+    errText: function (e) {
+      var c = (e && e.code) || '';
+      if (c.indexOf('wrong-password') >= 0 || c.indexOf('invalid-credential') >= 0) return 'كلمة المرور غلط.';
+      if (c.indexOf('user-not-found') >= 0) return 'مفيش حساب بالبريد ده.';
+      if (c.indexOf('email-already-in-use') >= 0) return 'في حساب بالبريد ده، سجل دخول.';
+      if (c.indexOf('weak-password') >= 0) return 'كلمة المرور ضعيفة، خليها 6 حروف على الأقل.';
+      if (c.indexOf('invalid-email') >= 0) return 'البريد الإلكتروني مش صح.';
+      if (c.indexOf('popup-closed') >= 0) return 'اتقفلت نافذة جوجل قبل ما تكمل.';
+      if (c.indexOf('network') >= 0) return 'النت فصل. جرب تاني.';
+      return 'حصلت مشكلة: ' + ((e && e.message) || '');
+    }
+  };
+
+  /* ---------------- تحويل المعرّفات ---------------- */
+  function outId(id) { return id === 'me' ? State.uid : id; }
+  function inId(id) { return id === State.uid ? 'me' : id; }
+  function toServer(evt) {
+    var e = JSON.parse(JSON.stringify(evt));
+    if (e.playerId) e.playerId = outId(e.playerId);
+    if (e.by) e.by = outId(e.by);
+    if (e.player && e.player.id) e.player.id = outId(e.player.id);
+    return e;
+  }
+  function toClient(evt) {
+    if (!evt) return evt;
+    if (evt.playerId) evt.playerId = inId(evt.playerId);
+    if (evt.by) evt.by = inId(evt.by);
+    if (evt.player && evt.player.id) evt.player.id = inId(evt.player.id);
+    return evt;
+  }
+
+  /* ---------------- حالة اللعبة ---------------- */
+  function remapGame(g, map) {
+    if (!g) return g;
+    var o = JSON.parse(JSON.stringify(g));
+    function m(id) { return map[id] || id; }
+    ['A', 'B'].forEach(function (t) {
+      var tm = o.teams && o.teams[t];
+      if (tm) {
+        tm.members = (tm.members || []).map(m);
+        if (tm.faza3tiId) tm.faza3tiId = m(tm.faza3tiId);
+      }
+      if (o.ring && o.ring[t]) o.ring[t] = o.ring[t].map(m);
+    });
+    if (o.order) o.order = o.order.map(m);
+    if (o.hands) { var h = {}; Object.keys(o.hands).forEach(function (k) { h[m(k)] = o.hands[k]; }); o.hands = h; }
+    if (o.names) { var n = {}; Object.keys(o.names).forEach(function (k) { n[m(k)] = o.names[k]; }); o.names = n; }
+    return o;
+  }
+
+  /* ---------------- الغرفة ---------------- */
+  function detach() {
+    State.handlers.forEach(function (h) { try { h.ref.off(h.type, h.cb); } catch (e) {} });
+    State.handlers = [];
+    if (State.roomRef && State.uid) {
+      try { State.roomRef.child('players/' + State.uid).onDisconnect().cancel(); } catch (e) {}
+      try { State.roomRef.child('players/' + State.uid).remove(); } catch (e) {}
+    }
+    State.roomRef = null;
+    State.code = '';
+  }
+
+  function track(ref, type, cb) {
+    var h = { ref: ref, type: type, cb: cb };
+    ref.on(type, cb);
+    State.handlers.push(h);
+  }
+
+  function startRoom(code, user) {
+    detach();
+    State.code = code;
+    var ref = db.ref('rooms/' + code);
+    State.roomRef = ref;
+    Room.reset();
+    Room.active = true;
+    Room.code = code;
+    Room.me = { id: 'me', name: user.name, isBot: false };
+
+    // حضور اللاعبين
+    var me = ref.child('players/' + State.uid);
+    me.onDisconnect().remove();
+    ref.child('players').get().then(function (snap) {
+      var n = snap.exists() ? snap.numChildren() : 0;
+      var team = (n % 2 === 0) ? 'A' : 'B';
+      return me.set({ name: user.name, joinedAt: Date.now(), mic: false, chat: false, talk: false, team: team });
+    }).catch(function () {
+      me.set({ name: user.name, joinedAt: Date.now(), mic: false, chat: false, talk: false, team: 'A' });
+    });
+
+    // قائمة اللاعبين
+    track(ref.child('players'), 'child_added', function (snap) {
+      var v = snap.val() || {};
+      var id = inId(snap.key);
+      if (id === 'me') {
+        if (!Room.playerById('me')) {
+          Room.players.push({ id: 'me', name: v.name || user.name, isBot: false, team: v.team || Room.nextTeam(), joinedAt: v.joinedAt || Date.now(), mutedChat: false, mutedTalk: false });
+          renderPlayers(); renderRoom();
+        } else if (v.team) {
+          Room.playerById('me').team = v.team; renderPlayers();
+        }
+        return;
+      }
+      Room.apply({ type: 'join', player: { id: id, name: v.name } });
+      if (v.team) { var jp = Room.playerById(id); if (jp) { jp.team = v.team; renderPlayers(); renderRoom(); } }
+    });
+    track(ref.child('players'), 'child_removed', function (snap) {
+      var id = inId(snap.key);
+      if (id === 'me') return;
+      Room.apply({ type: 'leave', playerId: id });
+    });
+    track(ref.child('players'), 'child_changed', function (snap) {
+      var v = snap.val() || {};
+      var id = inId(snap.key);
+      if (id === 'me') {
+        Room.mic = !!v.mic;
+        var meP = Room.playerById('me');
+        if (meP) { meP.mutedChat = !!v.chat; meP.mutedTalk = !!v.talk; renderPlayers(); }
+        renderRoom(); return;
+      }
+      var p = Room.playerById(id);
+      if (!p) return;
+      p.mutedChat = !!v.chat;
+      p.mutedTalk = !!v.talk;
+      renderPlayers();
+    });
+
+    // المالك
+    track(ref.child('owner'), 'value', function (snap) {
+      var o = snap.val();
+      if (!o) return;
+      Room.ownerId = inId(o);
+      renderRoom(); renderPlayers();
+    });
+
+    // الأحداث (سجل مشترك وكل حركة اللعبة)
+    var lastTs = 0;
+    track(ref.child('ev'), 'child_added', function (snap) {
+      var evt = snap.val();
+      if (!evt || !evt.type) return;
+      var ts = evt.ts || 0;
+      if (ts && ts <= lastTs && evt.type !== 'play') return;
+      lastTs = Math.max(lastTs, ts);
+      if (evt.type === 'kick' && inId(evt.target) === 'me') {
+        say('المالك شالك من الغرفة.');
+        FBNet.leave();
+        return;
+      }
+      if (evt.type === 'start' && evt.by && evt.by !== State.uid) {
+        State.waitGame = true;
+        polite('المالك بدأ المباراة.');
+        return;
+      }
+      try { Room.apply(toClient(evt)); } catch (e) { try { console.error('apply', evt.type, e && e.message); } catch (x) {} }
+      if (evt.type === 'start' || evt.type === 'play') window.FBNet.saveGame();
+    });
+
+    track(ref.child('game'), 'value', function (snap) {
+      var g = snap.val();
+      if (!g) return;
+      try { g = JSON.parse(g); } catch (e) { return; }
+      if (!State.waitGame && Room.game) return;
+      var mm = {}; if (State.uid) mm[State.uid] = 'me';
+      var local = remapGame(g, mm);
+      Room.game = local;
+      Room.started = true;
+      State.waitGame = false;
+      var cur = E.currentPlayer(Room.game);
+      var nm = cur ? ((Room.playerById(cur.id) || {}).name || '') : '';
+      var txt = 'المباراة بدأت. الجولة الأولى: ' + nm + ' يبدأ.';
+      Room.logPush({ kind: 'game', text: txt });
+      say(txt);
+      Snd.play('start');
+      renderRoom(); renderLog(); renderPlayers();
+    });
+
+    track(ref.child('chat'), 'child_added', function (snap) {
+      var v = snap.val();
+      if (!v) return;
+      Room.apply({ type: 'chat', playerId: inId(v.uid), text: v.text });
+    });
+
+    renderRoom(); renderPlayers();
+  }
+
+  window.FBNet = {
+    createRoom: function (user, onError) {
+      var code = String(Math.floor(1000 + Math.random() * 9000));
+      var ref = db.ref('rooms/' + code);
+      return ref.child('createdAt').get().then(function (snap) {
+        if (snap.exists()) return window.FBNet.createRoom(user, onError);
+        return ref.set({ owner: State.uid, createdAt: Date.now() }).then(function () {
+          startRoom(code, user);
+          Room.logPush({ kind: 'game', text: 'الغرفة اتفتحت بكود ' + code + '.' });
+          Snd.play('start');
+          say('الغرفة اتفتحت. كود الغرفة ' + code + '. انت مالك الغرفة.');
+          renderLog();
+        });
+      }).catch(function (e) { if (onError) onError(e); });
+    },
+
+    joinRoom: function (user, code, onError) {
+      var ref = db.ref('rooms/' + code);
+      return ref.child('createdAt').get().then(function (snap) {
+        if (!snap.exists()) throw new Error('room-not-found');
+        startRoom(code, user);
+        Snd.play('join');
+        say('انضميت لغرفة ' + code + '.');
+      }).catch(function (e) {
+        if (onError) onError(e && e.message === 'room-not-found' ? 'مفيش غرفة بالكود ده.' : 'مش قادر أدخل الغرفة.');
+      });
+    },
+
+    leave: function () {
+      var code = State.code;
+      detach();
+      Room.reset();
+      showScreen('home');
+      Snd.play('leave');
+      say('خرجت من الغرفة.');
+      return code;
+    },
+
+    setMic: function (on) {
+      if (State.roomRef && State.uid) State.roomRef.child('players/' + State.uid).update({ mic: !!on });
+    },
+
+    setMute: function (targetId, chat, talk) {
+      var uid = outId(targetId);
+      if (State.roomRef && uid) State.roomRef.child('players/' + uid).update({ chat: !!chat, talk: !!talk });
+    },
+
+    kick: function (targetId) {
+      if (!State.roomRef) return;
+      var uid = outId(targetId);
+      State.roomRef.child('ev').push({ type: 'kick', target: uid, ts: Date.now() });
+      State.roomRef.child('players/' + uid).remove();
+    },
+
+    setOwner: function (targetId) {
+      if (!State.roomRef) return;
+      State.roomRef.child('owner').set(outId(targetId));
+    },
+
+    saveGame: function () {
+      if (!State.roomRef || !Room.game) return;
+      var mm = {}; mm['me'] = State.uid;
+      State.roomRef.child('game').set(JSON.stringify(remapGame(Room.game, mm)));
+    },
+
+    code: function () { return State.code; },
+    uid: function () { return State.uid; }
+  };
+
+  /* ---------------- Net: كل الأحداث عبر Realtime Database ---------------- */
+  var FB = {
+    mode: 'server',
+    connect: function () {},
+    send: function (evt) {
+      if (!State.roomRef) { Room.apply(evt); return; }
+      if (evt.type === 'chat') {
+        State.roomRef.child('chat').push({ uid: State.uid, text: evt.text, ts: Date.now() });
+        return;
+      }
+      if (evt.type === 'mic') {
+        window.FBNet.setMic(!!evt.on);
+        State.roomRef.child('ev').push({ type: 'mic', on: !!evt.on, byName: evt.byName || '', ts: Date.now() });
+        return;
+      }
+      if (evt.type === 'mute') { window.FBNet.setMute(evt.playerId, evt.chat, evt.talk); return; }
+      if (evt.type === 'owner') { window.FBNet.setOwner(evt.playerId); return; }
+      if (evt.type === 'leave') {
+        if (evt.playerId === 'me') { window.FBNet.leave(); return; }
+        window.FBNet.kick(evt.playerId);
+        return;
+      }
+      State.roomRef.child('ev').push(toServer(evt));
+    }
+  };
+
+  auth.onAuthStateChanged(function (u) {
+    State.uid = u ? u.uid : null;
+  });
+
+  window.Net = FB;
+})();
+
 </script>
 </body>
-</html>
+  </html>
