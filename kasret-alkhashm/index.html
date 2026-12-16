@@ -19,7 +19,7 @@
 <meta name='apple-mobile-web-app-title' content='كسرة الخشم'>
 <meta name='application-name' content='كسرة الخشم'>
 <meta name='format-detection' content='telephone=no'>
-<script>window.__BUILD='202612131450';</script>
+<script>window.__BUILD='202612161253';</script>
 <script>(function(){try{window.__RELOADED=sessionStorage.getItem('fz3ty_reloaded')||'';}catch(e){window.__RELOADED='';}})();</script>
 <script>
 /* فحص النسخة: إن كانت المنشورة أحدث من المبنية، أعِد التحميل مرة واحدة بعنوان جديد يتجاوز الكاش. */
@@ -495,6 +495,7 @@ input[type=text],input[type=email],input[type=password],select{
   <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-options-title" tabindex="-1">
     <h2 id="dlg-options-title">الخيارات</h2>
     <button id="opt-players" class="btn" type="button">اللاعبون</button>
+    <button id="opt-addbot" class="btn" type="button">أضف بوت</button>
     <button id="opt-start" class="btn" type="button">بدء</button>
     <button id="opt-stop" class="btn danger" type="button" hidden>إيقاف المباراة</button>
     <button id="btn-table-kind" class="btn" type="button">اجعل الطاولة خاصة</button>
@@ -1195,6 +1196,8 @@ var Net = {
 
 var Bots = {
   names: ['أحمد', 'محمد', 'مصطفى'],
+  /* أسماء إنجليزية قصيرة سهلة النطق للبوت */
+  namePool: ['Alex', 'Sam', 'Leo', 'Max', 'Adam', 'Omar', 'Karim', 'Ziad', 'John', 'Mark', 'Ryan', 'Eric'],
   pending: false,
   timer: null,
   joinTimers: [],
@@ -1225,6 +1228,52 @@ var Bots = {
     clearTimeout(this.timer);
     this.pending = false;
   },
+  /* اختيار البطاقة: البوت بيلعب بعقله مش عشوائي.
+     بيبص على إيده، وصحته، وصحة الخصم، وآخر بطاقة لعبها الخصم (لأنها وقفته). */
+  chooseCard: function (g, pid) {
+    var hand = (g.hands[pid] || []).slice();
+    if (!hand.length) return null;
+    var myTeam = E.teamOf(g, pid), oppTeam = E.otherTeam(myTeam);
+    var me = g.teams[myTeam], opp = g.teams[oppTeam];
+    var stance = (g.lastCard[oppTeam] || {}).key || null;
+    function has(k) { return hand.indexOf(k) !== -1; }
+    function dmg(k) { return E.cardDamage(g, k, me.name); }
+    /* 1) لو فيه بطاقة تخلص المباراة دلوقتي، يلعب أقواها */
+    var kill = ['qadia', 'luck', 'ikhdaa', 'dabka', 'darba', 'rafs']
+      .filter(function (k) { return has(k) && dmg(k) >= opp.health; })
+      .sort(function (a, b) { return dmg(b) - dmg(a); });
+    if (kill.length) return kill[0];
+    /* 2) صحته في الخطر: الصمود قبل أي هجوم */
+    if (has('sumud') && me.health <= 12) return 'sumud';
+    /* 3) الرد على وقفة الخصم */
+    if (stance === 'sadd' || stance === 'maska') {
+      if (has('ikhdaa')) return 'ikhdaa';      /* يكسر الصد ويقلب المسكة */
+      if (has('dabka')) return 'dabka';
+    }
+    if (stance === 'darba' || stance === 'rafs') {
+      if (has('ikhdaa')) return 'ikhdaa';      /* ضرر كامل بدون اشتباك */
+      if (has('dabka')) return 'dabka';
+    }
+    if (stance === 'ikhdaa') {
+      if (has('dabka')) return 'dabka';
+      if (has('darba')) return 'darba';
+      if (has('qadia')) return 'qadia';
+    }
+    /* 4) القاضية لما الخصم ينزل تحت النص */
+    if (has('qadia') && opp.health <= opp.maxHealth * 0.5) return 'qadia';
+    /* 5) الصمود لو الصحة قليلة والشفاء بيفرق */
+    if (has('sumud') && me.health <= 30) return 'sumud';
+    /* 6) صد دفاعي لما يكون قريب من الخطر ومش قادر يخلص */
+    if (has('sadd') && me.health <= 8 && opp.health > 12) return 'sadd';
+    /* 7) أقوى بطاقة آمنة */
+    if (has('ikhdaa')) return 'ikhdaa';
+    if (has('dabka')) return 'dabka';
+    if (has('darba')) return 'darba';
+    if (has('rafs')) return 'rafs';
+    if (has('maska')) return 'maska';
+    return hand[0];
+  },
+
   maybePlay: function () {
     var g = Room.game;
     if (!g || g.over || !Room.started) return;
@@ -1246,7 +1295,7 @@ var Bots = {
       self.pending = false;
       var hand = g2.hands[c2.id] || [];
       if (!hand.length) return;
-      var card = hand[Math.floor(Math.random() * hand.length)];
+      var card = self.chooseCard(g2, c2.id) || hand[0];
       var enemies = g2.ring[E.otherTeam(c2.team)] || [];
       var target = enemies[Math.floor(Math.random() * enemies.length)] || null;
       Net.send({ type: 'play', playerId: c2.id, card: card, targetId: target });
@@ -1318,7 +1367,6 @@ var Room = {
     renderRoom(); renderPlayers();
     Snd.play('join');
     quiet();
-    Bots.spawn();
   },
   joinSimulated: function (user, code) {
     this.reset();
@@ -1537,7 +1585,8 @@ var Room = {
           setTimeout(function () { Snd.play('round-start'); }, 2200);
         }
         Snd.seq(swapLossSound(sounds, this.game), 140);
-        this.logPush({ kind: 'game', text: res.text });
+        var mover = this.playerById(evt.playerId);
+        this.logPush({ kind: 'game', text: ((mover && mover.isBot) ? 'بوت: ' : '') + res.text });
         say(res.text);
         if (window.FBNet && FBNet.publishMove) FBNet.publishMove(res.text, sounds);
         renderRoom(); renderLog(); renderPlayers();
@@ -1585,7 +1634,7 @@ var Room = {
     /* الطاولة فيها مباراة بالفعل: نقرأها بدل ما ننشئ واحدة جديدة */
     /* لو الطاولة فيها مباراة محفوظة غير مباراتي، أقرأها. أما لو محفوظ رقم مباراة ومافيش
        حالة لسه، فأنا اللي بكتبها (اللي بيبدأ هو اللي بيكتب السجل). */
-    if (this.matchId && this.game && this.game.matchId !== this.matchId) {
+    if (this.matchId && this.game && this.game.matchId !== this.matchId && !this.game.over) {
       if (window.FBNet && FBNet.resyncGame) { try { FBNet.resyncGame(this.matchId); } catch (e) {} }
       return;
     }
@@ -1605,6 +1654,17 @@ var Room = {
     if (settings.picks) {
       Object.keys(settings.picks).forEach(function (pid) { if (settings.picks[pid]) names[pid] = settings.picks[pid]; });
     }
+    /* البوت ما بيختارش مصارع: بنعطيه أول اسم فاضي */
+    var WR = ['ذا روك', 'جون سينا', 'أندرتيكر', 'رومان رينز', 'بروك ليسنر'];
+    var takenNames = {};
+    Object.keys(names).forEach(function (k) { if (names[k]) takenNames[names[k]] = true; });
+    this.players.forEach(function (pl) {
+      if (!pl.isBot) return;
+      if (settings.picks && settings.picks[pl.id]) return;
+      for (var i = 0; i < WR.length; i++) {
+        if (!takenNames[WR[i]]) { names[pl.id] = WR[i]; takenNames[WR[i]] = true; break; }
+      }
+    });
     var pA = teamA[0].id, pB = teamB[0].id;
     this.game = E.createGame({
       ringTarget: 1,
@@ -1625,6 +1685,12 @@ var Room = {
     this.logPush({ kind: 'game', text: txt });
     Snd.play('match-start');
     say(txt);
+    var botP = this.players.filter(function (p) { return p.isBot; })[0];
+    if (botP) {
+      var btxt = 'الخصم الآلي ' + botP.name + ' يلعب هذه المباراة.';  /* الاسم إنجليزي والوسم يقول إنه بوت */
+      this.logPush({ kind: 'game', text: btxt });
+      setTimeout(function () { say(btxt); }, 1400);
+    }
     Dialog.closeAll();
     renderRoom(); renderLog(); renderPlayers();
     Bots.maybePlay();
@@ -1865,7 +1931,11 @@ function picksReady() {
   var ids = [];
   if (Room.choosePair && Room.choosePair.length === 2) ids = Room.choosePair.slice();
   else ids = (Room.players || []).slice(0, 2).map(function (p) { return p.id; });
-  return ids.length === 2 && ids.every(function (id) { return !!(Room.picks && Room.picks[id]); });
+  return ids.length === 2 && ids.every(function (id) {
+    if (Room.picks && Room.picks[id]) return true;
+    var p = Room.playerById(id);
+    return !!(p && p.isBot);   /* البوت ما بيختارش مصارع، بينزل باسم مصارع فاضي */
+  });
 }
 
 function focusPlay() {
@@ -1990,8 +2060,11 @@ function renderPlayers() {
     var li = document.createElement('div');
     var b = document.createElement('button');
     b.type = 'button'; b.className = 'btn';
-    b.textContent = p.name;
-    b.addEventListener('click', function () { openPlayerProfile(p.id); });
+    b.textContent = p.isBot ? (p.name + ' — خصم آلي') : p.name;
+    b.addEventListener('click', function () {
+      if (p.isBot) { say(p.name + '، خصم آلي، وليس له ملف.'); return; }
+      openPlayerProfile(p.id);
+    });
     li.appendChild(b);
     list.appendChild(li);
   });
@@ -2886,6 +2959,21 @@ function wire() {
     }).catch(function () { say('تعذر تغيير نوع الطاولة.'); });
   });
   on('opt-players', 'click', function () { Dialog.close(); openPlayers(); });
+  on('opt-addbot', 'click', function () {
+    if (!Room.isOwner()) { say('المالك وحده يضيف بوتاً.'); return; }
+    var hasBot = (Room.players || []).some(function (p) { return p.isBot; });
+    if (hasBot) { say('الطاولة فيها بوت.'); return; }
+    /* اسم إنجليزي قصير من قائمة، وما يتكررش على نفس الطاولة */
+    var pool = Bots.namePool;
+    var used = {};
+    (Room.players || []).forEach(function (p) { if (p && p.name) used[String(p.name).toLowerCase()] = true; });
+    var free = pool.filter(function (n) { return !used[n.toLowerCase()]; });
+    if (!free.length) free = pool.slice();
+    var nm = free[Math.floor(Math.random() * free.length)];
+    Net.send({ type: 'join', player: { id: 'botai1', name: nm, isBot: true } });
+    Dialog.close();
+    say('أضفت ' + nm + '، خصم آلي. يلعب حين يكون الدور عليه.');
+  });
   on('opt-start', 'click', function () {
     var n = Room.players.length;
     if (n < 2) {
