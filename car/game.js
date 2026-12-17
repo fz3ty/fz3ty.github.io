@@ -13,7 +13,18 @@ const ASSETS = [
   'tyres', 'tyres_gravel', 'brake',
   'city_day', 'city_night', 'night_quiet', 'highway', 'birds', 'crickets', 'tunnel',
   'passby1', 'passby2', 'passby3', 'passby4', 'horn1', 'horn2',
-  'truck', 'bus', 'moto'
+  'truck', 'bus', 'moto',
+  'engine_microbus', 'engine_tuk', 'engine_truck', 'engine_bus', 'engine_moto'
+];
+
+// the garage: what he drives, each with its own real engine recording
+const GARAGE = [
+  { id: 'car',      name: 'عربية عادية', engine: 'engine_drive', idle: 'engine_idle' },
+  { id: 'microbus', name: 'ميكروباص',    engine: 'engine_microbus', idle: 'engine_microbus' },
+  { id: 'tuk',      name: 'توك توك',     engine: 'engine_tuk', idle: 'engine_tuk' },
+  { id: 'truck',    name: 'نقل',         engine: 'engine_truck', idle: 'engine_truck' },
+  { id: 'bus',      name: 'باص',         engine: 'engine_bus', idle: 'engine_bus' },
+  { id: 'moto',     name: 'موتوسيكل',    engine: 'engine_moto', idle: 'engine_moto' }
 ];
 
 // the traffic that passes him: ordinary cars, then the loud ones
@@ -97,6 +108,7 @@ const state = {
   speech: save.speech !== false,
   traffic: save.traffic !== false,
   ambience: save.ambience !== false,
+  vehicle: GARAGE.some(v => v.id === save.vehicle) ? save.vehicle : 'car',
   speed: 0,
   throttle: 0,
   brake: 0,
@@ -111,7 +123,7 @@ const state = {
 function persist() {
   try {
     localStorage.setItem('cargame.v1', JSON.stringify({
-      road: state.road, time: state.time, speech: state.speech, traffic: state.traffic, ambience: state.ambience, totalKm: state.totalKm
+      road: state.road, time: state.time, speech: state.speech, traffic: state.traffic, ambience: state.ambience, vehicle: state.vehicle, totalKm: state.totalKm
     }));
   } catch (e) { /* private mode */ }
 }
@@ -126,7 +138,7 @@ const el = {
   menuKm: $('menuKm'),
   road: $('btnRoad'), time: $('btnTime'), start: $('btnStart'), loading: $('loading'),
   speed: $('btnSpeed'), gas: $('btnGas'), brake: $('btnBrake'),
-  speechBtn: $('btnSpeech'), trafficBtn: $('btnTraffic'), ambBtn: $('btnAmbience'), live: $('live')
+  garage: $('garage'), speechBtn: $('btnSpeech'), trafficBtn: $('btnTraffic'), ambBtn: $('btnAmbience'), live: $('live')
 };
 
 /* ------------------------------------------------------------------ */
@@ -278,6 +290,30 @@ async function loadBuffers() {
     const buf = await res.arrayBuffer();
     audio.buffers[name] = await ctx.decodeAudioData(buf);
   }));
+}
+
+function vehicleNow() {
+  return GARAGE.find(v => v.id === state.vehicle) || GARAGE[0];
+}
+
+function loadVehicleEngine() {
+  if (!audio.ctx) return;
+  const v = vehicleNow();
+  const ctx = audio.ctx;
+  const make = (name, dest) => {
+    const src = ctx.createBufferSource();
+    src.buffer = audio.buffers[name];
+    src.loop = true;
+    src.connect(dest);
+    src.start();
+    return src;
+  };
+  try {
+    if (audio.idleSrc) { audio.idleSrc.stop(); audio.idleSrc.disconnect(); }
+    if (audio.driveSrc) { audio.driveSrc.stop(); audio.driveSrc.disconnect(); }
+  } catch (e) {}
+  audio.idleSrc = make(v.idle, audio.idleGain);
+  audio.driveSrc = make(v.engine, audio.driveGain);
 }
 
 function startLoops() {
@@ -809,6 +845,15 @@ function setTraffic(on) {
   }
 }
 
+function setVehicle(id) {
+  if (!GARAGE.some(v => v.id === id)) return;
+  state.vehicle = id;
+  persist();
+  refreshMenuText();
+  if (audio.ready && state.mode === 'driving') loadVehicleEngine();
+  announce('الجراش: ' + vehicleNow().name);
+}
+
 function cycleTime() {
   state.time = state.time === 'day' ? 'night' : 'day';
   persist();
@@ -829,6 +874,10 @@ function refreshMenuText() {
     const t = 'أصوات السيارات: ' + (state.traffic ? 'مفعّلة' : 'متوقفة');
     el.trafficBtn.textContent = t;
     el.trafficBtn.setAttribute('aria-label', t);
+  }
+  if (el.garage) {
+    el.garage.value = state.vehicle;
+    el.garage.setAttribute('aria-label', 'الجراش: ' + vehicleNow().name);
   }
   if (el.ambBtn) {
     const m = 'أصوات المحيط: ' + (state.ambience ? 'مفعّلة' : 'متوقفة');
@@ -882,6 +931,7 @@ async function startGame() {
     await audio.ctx.resume();
   }
 
+  loadVehicleEngine();
   applySection(sectionAt(state.road, 0), false);
   playOneShot('engine_start', { gain: 0.85 });
   setTimeout(() => {
@@ -929,6 +979,7 @@ holdButton(el.brake, () => {
 el.road.addEventListener('click', cycleRoad);
 el.time.addEventListener('click', cycleTime);
 el.start.addEventListener('click', startGame);
+if (el.garage) el.garage.addEventListener('change', () => setVehicle(el.garage.value));
 if (el.trafficBtn) el.trafficBtn.addEventListener('click', () => setTraffic(!state.traffic));
 if (el.ambBtn) el.ambBtn.addEventListener('click', () => setAmbience(!state.ambience));
 el.speechBtn.addEventListener('click', () => {

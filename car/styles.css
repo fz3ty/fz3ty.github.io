@@ -13,6 +13,7 @@ html,body{margin:0;padding:0;height:100%;background:var(--bg);color:var(--fg);
   overscroll-behavior:none;-webkit-user-select:none;user-select:none}
 #app{position:fixed;inset:0;overflow:hidden}
 [hidden]{display:none !important}
+select{font-family:inherit;color:var(--fg);background:var(--panel);border:2px solid var(--line);border-radius:18px;font-size:clamp(17px,2.6vh,26px);font-weight:700;padding:16px 22px;appearance:none;text-align:center}
 button{font-family:inherit;color:var(--fg);background:var(--panel);border:2px solid var(--line);
   border-radius:18px;font-size:clamp(17px,2.6vh,26px);font-weight:700;padding:16px 22px;cursor:pointer}
 button:focus-visible,button:focus{outline:4px solid var(--accent2);outline-offset:3px}

@@ -1,4 +1,4 @@
-const CACHE = 'cargame-v7';
+const CACHE = 'cargame-v8';
 const FILES = [
   './', 'index.html', 'styles.css', 'game.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-180.png',
@@ -8,7 +8,7 @@ const FILES = [
   'assets/night_quiet.mp3', 'assets/highway.mp3', 'assets/birds.mp3',
   'assets/crickets.mp3', 'assets/tunnel.mp3', 'assets/passby1.mp3',
   'assets/passby2.mp3', 'assets/passby3.mp3', 'assets/passby4.mp3',
-  'assets/horn1.mp3', 'assets/horn2.mp3', 'assets/truck.mp3', 'assets/bus.mp3', 'assets/moto.mp3'
+  'assets/horn1.mp3', 'assets/horn2.mp3', 'assets/truck.mp3', 'assets/bus.mp3', 'assets/moto.mp3', 'assets/engine_microbus.mp3', 'assets/engine_tuk.mp3', 'assets/engine_truck.mp3', 'assets/engine_bus.mp3', 'assets/engine_moto.mp3', 'assets/microbus.mp3', 'assets/tuk.mp3'
 ];
 
 self.addEventListener('install', e => {
