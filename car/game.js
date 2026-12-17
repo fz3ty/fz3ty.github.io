@@ -12,7 +12,19 @@ const ASSETS = [
   'engine_idle', 'engine_drive', 'engine_start', 'engine_stop',
   'tyres', 'tyres_gravel', 'brake',
   'city_day', 'city_night', 'night_quiet', 'highway', 'birds', 'crickets', 'tunnel',
-  'passby1', 'passby2', 'passby3', 'passby4', 'horn1', 'horn2'
+  'passby1', 'passby2', 'passby3', 'passby4', 'horn1', 'horn2',
+  'truck', 'bus', 'moto'
+];
+
+// the traffic that passes him: ordinary cars, then the loud ones
+const TRAFFIC = [
+  { name: 'passby1', gain: 0.55, rate: [0.9, 1.05] },
+  { name: 'passby2', gain: 0.55, rate: [0.9, 1.05] },
+  { name: 'passby3', gain: 0.55, rate: [0.9, 1.05] },
+  { name: 'passby4', gain: 0.55, rate: [0.9, 1.05] },
+  { name: 'moto',     gain: 0.50, rate: [0.95, 1.1] },
+  { name: 'truck',    gain: 0.62, rate: [0.85, 1.0] },
+  { name: 'bus',      gain: 0.60, rate: [0.85, 1.0] }
 ];
 
 const ROADS = {
@@ -83,7 +95,7 @@ const state = {
   road: ROADS[save.road] ? save.road : 'city',
   time: save.time === 'night' ? 'night' : 'day',
   speech: save.speech !== false,
-  traffic: save.traffic === true,
+  traffic: save.traffic !== false,
   speed: 0,
   throttle: 0,
   brake: 0,
@@ -210,8 +222,14 @@ async function initAudio() {
   // engine: idle layer + driving layer through one low-pass
   const engineLP = ctx.createBiquadFilter();
   engineLP.type = 'lowpass';
-  engineLP.frequency.value = 5200;
-  engineLP.connect(world);
+  engineLP.frequency.value = 16000;          // open: no muffling on the car itself
+  const engineShelf = ctx.createBiquadFilter();
+  engineShelf.type = 'highshelf';
+  engineShelf.frequency.value = 2500;
+  engineShelf.gain.value = 5;                // presence and top end
+  engineLP.connect(engineShelf);
+  engineShelf.connect(world);
+  audio.engineShelf = engineShelf;
   const idleGain = ctx.createGain(); idleGain.gain.value = 0; idleGain.connect(engineLP);
   const driveGain = ctx.createGain(); driveGain.gain.value = 0; driveGain.connect(engineLP);
   audio.engineLP = engineLP; audio.idleGain = idleGain; audio.driveGain = driveGain;
@@ -426,9 +444,9 @@ function schedulePassBy() {
   const delay = (a + Math.random() * (b - a)) * 1000;
   passByTimer = setTimeout(() => {
     if (state.mode === 'driving') {
-      const name = 'passby' + (1 + Math.floor(Math.random() * 4));
+      const v = TRAFFIC[Math.floor(Math.random() * TRAFFIC.length)];
       const pan = (Math.random() * 2 - 1) * 0.85;
-      playOneShot(name, { pan, rate: 0.88 + Math.random() * 0.28, gain: 0.55 + Math.random() * 0.3 });
+      playOneShot(v.name, { pan, rate: v.rate[0] + Math.random() * (v.rate[1] - v.rate[0]), gain: v.gain + Math.random() * 0.2 });
       if (Math.random() < (mix.horn || 0)) {
         setTimeout(() => {
           if (state.mode === 'driving') {
@@ -496,8 +514,8 @@ function updateAudio() {
   const idleMix = Math.max(0, Math.min(1, 1 - (rpm - 1150) / 1500));
   const driveMix = Math.max(0, Math.min(1, (rpm - 950) / 1400));
 
-  smooth(audio.idleGain.gain, 0.30 + idleMix * 0.34, 0.08);
-  smooth(audio.driveGain.gain, driveMix * (0.24 + 0.30 * state.throttle), 0.08);
+  smooth(audio.idleGain.gain, 0.55 + idleMix * 0.45, 0.08);
+  smooth(audio.driveGain.gain, driveMix * (0.55 + 0.40 * state.throttle), 0.08);
   if (audio.idleSrc) audio.idleSrc.playbackRate.value = 0.96 + (rpm - 900) / 3900 * 0.34;
   if (audio.driveSrc) audio.driveSrc.playbackRate.value = 0.74 + (rpm - 900) / 3900 * 0.62;
 
