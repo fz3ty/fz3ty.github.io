@@ -1,4 +1,4 @@
-const CACHE = 'cargame-v2';
+const CACHE = 'cargame-v4';
 const FILES = [
   './', 'index.html', 'styles.css', 'game.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-180.png',

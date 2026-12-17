@@ -19,28 +19,28 @@ const ROADS = {
   city: {
     name: 'مدينة',
     sections: [
-      { id: 'downtown', len: 620 },
-      { id: 'underpass', len: 140 },
-      { id: 'residential', len: 520 },
-      { id: 'junction', len: 190 }
+      { id: 'downtown', len: 380 },
+      { id: 'underpass', len: 120 },
+      { id: 'residential', len: 300 },
+      { id: 'junction', len: 150 }
     ]
   },
   highway: {
     name: 'طريق سريع',
     sections: [
-      { id: 'open', len: 1150 },
-      { id: 'station', len: 160 },
-      { id: 'open', len: 900 }
+      { id: 'open', len: 450 },
+      { id: 'station', len: 110 },
+      { id: 'open', len: 340 }
     ]
   },
   mountain: {
     name: 'طريق جبلي',
     sections: [
-      { id: 'mountain', len: 620 },
-      { id: 'tunnel', len: 330 },
-      { id: 'gravel', len: 420 },
-      { id: 'tunnel', len: 220 },
-      { id: 'mountain', len: 500 }
+      { id: 'mountain', len: 300 },
+      { id: 'tunnel', len: 240 },
+      { id: 'valley', len: 110 },
+      { id: 'tunnel2', len: 170 },
+      { id: 'mountain', len: 260 }
     ]
   }
 };
@@ -52,11 +52,13 @@ const SECTIONS = {
   downtown:    { city_day: .90, highway: .05, birds: .00, crickets: .00, tunnel: .00, reverb: .06, passby: [3, 7],   horn: .40 },
   residential: { city_day: .45, highway: .00, birds: .30, crickets: .50, tunnel: .00, reverb: .00, passby: [7, 15],  horn: .12 },
   junction:    { city_day: .80, highway: .05, birds: .00, crickets: .15, tunnel: .00, reverb: .05, passby: [4, 9],   horn: .55 },
-  underpass:   { city_day: .35, highway: .00, birds: .00, crickets: .00, tunnel: .00, reverb: .50, passby: [5, 11],  horn: .30 },
+  underpass:   { city_day: .35, highway: .00, birds: .00, crickets: .00, tunnel: .00, reverb: .50, passby: [5, 11],  horn: .30, reverbKind: 'short' },
   open:        { city_day: .00, highway: .95, birds: .00, crickets: .00, tunnel: .00, reverb: .00, passby: [9, 20],  horn: .10 },
   station:     { city_day: .00, highway: .35, birds: .00, crickets: .00, tunnel: .00, reverb: .10, passby: [6, 13],  horn: .15 },
   mountain:    { city_day: .00, highway: .16, birds: .75, crickets: .65, tunnel: .00, reverb: .07, passby: [16, 34], horn: .05 },
-  tunnel:      { city_day: .00, highway: .04, birds: .00, crickets: .00, tunnel: .85, reverb: .62, passby: [9, 18],  horn: .25 },
+  valley:      { city_day: .00, highway: .10, birds: .90, crickets: .70, tunnel: .00, reverb: .12, passby: [18, 36], horn: .04 },
+  tunnel:      { city_day: .00, highway: .04, birds: .00, crickets: .00, tunnel: .85, reverb: .62, passby: [9, 18],  horn: .25, reverbKind: 'long' },
+  tunnel2:     { city_day: .00, highway: .04, birds: .00, crickets: .00, tunnel: .55, reverb: .40, passby: [9, 18],  horn: .20, reverbKind: 'short' },
   gravel:      { city_day: .00, highway: .08, birds: .45, crickets: .40, tunnel: .00, reverb: .05, passby: [18, 36], horn: .04, surface: 'gravel' }
 };
 
@@ -81,6 +83,7 @@ const state = {
   road: ROADS[save.road] ? save.road : 'city',
   time: save.time === 'night' ? 'night' : 'day',
   speech: save.speech !== false,
+  traffic: save.traffic === true,
   speed: 0,
   throttle: 0,
   brake: 0,
@@ -95,7 +98,7 @@ const state = {
 function persist() {
   try {
     localStorage.setItem('cargame.v1', JSON.stringify({
-      road: state.road, time: state.time, speech: state.speech, totalKm: state.totalKm
+      road: state.road, time: state.time, speech: state.speech, traffic: state.traffic, totalKm: state.totalKm
     }));
   } catch (e) { /* private mode */ }
 }
@@ -111,7 +114,7 @@ const el = {
   road: $('btnRoad'), time: $('btnTime'), start: $('btnStart'), loading: $('loading'),
   speed: $('btnSpeed'), gas: $('btnGas'), brake: $('btnBrake'), menuBtn: $('btnMenu'),
   resume: $('btnResume'), road2: $('btnRoad2'), time2: $('btnTime2'),
-  speechBtn: $('btnSpeech'), quit: $('btnQuit'), live: $('live'), rotate: $('rotate')
+  speechBtn: $('btnSpeech'), trafficBtn: $('btnTraffic'), quit: $('btnQuit'), live: $('live'), rotate: $('rotate')
 };
 
 /* ------------------------------------------------------------------ */
@@ -189,7 +192,9 @@ async function initAudio() {
   world.connect(master);
 
   const convolver = ctx.createConvolver();
-  convolver.buffer = makeImpulse(ctx, 2.8, 3.2);
+  // one convolution only: the two tunnels differ by the impulse loaded into it
+  audio.impulses = { long: makeImpulse(ctx, 2.6, 3.2), short: makeImpulse(ctx, 1.4, 4.4) };
+  convolver.buffer = audio.impulses.long;
   const reverbSend = ctx.createGain();
   reverbSend.gain.value = 0;
   world.connect(reverbSend);
@@ -200,6 +205,7 @@ async function initAudio() {
   audio.world = world;
   audio.convolver = convolver;
   audio.reverbSend = reverbSend;
+  audio.reverbKind = 'long';
 
   // engine: idle layer + driving layer through one low-pass
   const engineLP = ctx.createBiquadFilter();
@@ -387,7 +393,18 @@ function applySection(sec, announceChange) {
       const bed = audio.beds[k];
       if (bed) ramp(bed.gain.gain, targets[k] * (scale[k] || .5), 1.6);
     });
-    ramp(audio.reverbSend.gain, mix.reverb || 0, 1.2);
+    const kind = mix.reverbKind === 'short' ? 'short' : 'long';
+    if (audio.reverbKind !== kind && audio.convolver && audio.impulses) {
+      const wet = mix.reverb || 0;
+      audio.reverbKind = kind;
+      ramp(audio.reverbSend.gain, 0.02, 0.25);
+      setTimeout(() => {
+        try { audio.convolver.buffer = audio.impulses[kind]; } catch (e) {}
+        ramp(audio.reverbSend.gain, wet, 0.4);
+      }, 320);
+    } else {
+      ramp(audio.reverbSend.gain, mix.reverb || 0, 1.2);
+    }
   }
   state.surface = mix.surface === 'gravel' ? 'gravel' : 'asphalt';
   const wasTunnel = state.tunnel;
@@ -402,7 +419,8 @@ function applySection(sec, announceChange) {
 
 let passByTimer = null;
 function schedulePassBy() {
-  if (passByTimer) clearTimeout(passByTimer);
+  if (passByTimer) { clearTimeout(passByTimer); passByTimer = null; }
+  if (!state.traffic) return;
   const mix = SECTIONS[state.section] || SECTIONS.downtown;
   const [a, b] = mix.passby || [8, 18];
   const delay = (a + Math.random() * (b - a)) * 1000;
@@ -429,6 +447,8 @@ function schedulePassBy() {
 
 let lastT = 0;
 let hudTick = 0;
+let lastAudio = 0;
+let lastDraw = 0;
 
 function tick(t) {
   requestAnimationFrame(tick);
@@ -454,40 +474,46 @@ function tick(t) {
       applySection(sec, true);
     }
 
-    updateAudio(dt);
+    if (now - lastAudio > 0.1) { lastAudio = now; updateAudio(); }
 
     hudTick += dt;
     if (hudTick > 0.25) { hudTick = 0; updateHud(); }
   }
 
-  draw();
+  if (now - lastDraw > 0.032) { lastDraw = now; draw(); }
 }
 
-function updateAudio(dt) {
+function smooth(param, value, tau) {
+  // one short target per update instead of rebuilding the timeline every frame
+  try { param.setTargetAtTime(value, audio.ctx.currentTime, tau || 0.06); }
+  catch (e) { param.value = value; }
+}
+
+function updateAudio() {
   if (!audio.ready) return;
   const s = state.speed, rpm = state.rpm;
 
   const idleMix = Math.max(0, Math.min(1, 1 - (rpm - 1150) / 1500));
   const driveMix = Math.max(0, Math.min(1, (rpm - 950) / 1400));
 
-  ramp(audio.idleGain.gain, 0.30 + idleMix * 0.34, 0.15);
-  ramp(audio.driveGain.gain, driveMix * (0.24 + 0.30 * state.throttle), 0.15);
+  smooth(audio.idleGain.gain, 0.30 + idleMix * 0.34, 0.08);
+  smooth(audio.driveGain.gain, driveMix * (0.24 + 0.30 * state.throttle), 0.08);
   if (audio.idleSrc) audio.idleSrc.playbackRate.value = 0.96 + (rpm - 900) / 3900 * 0.34;
   if (audio.driveSrc) audio.driveSrc.playbackRate.value = 0.74 + (rpm - 900) / 3900 * 0.62;
 
   const tyre = 0.05 + (s / 180) * 0.55;
   const gravel = state.surface === 'gravel' ? 1 : 0;
-  ramp(audio.tyresGain.gain, tyre * (1 - gravel), 0.25);
-  ramp(audio.gravelGain.gain, gravel * (0.10 + (s / 180) * 0.55), 0.25);
+  smooth(audio.tyresGain.gain, tyre * (1 - gravel), 0.1);
+  smooth(audio.gravelGain.gain, gravel * (0.10 + (s / 180) * 0.55), 0.1);
   audio.tyresLP.frequency.value = 420 + s * 11;
   audio.gravelLP.frequency.value = 900 + s * 9;
 
   const wind = Math.max(0, Math.min(1, (s - 40) / 110));
-  ramp(audio.windGain.gain, wind * 0.30, 0.4);
+  smooth(audio.windGain.gain, wind * 0.30, 0.15);
   audio.windLP.frequency.value = 700 + wind * 900;
 
   if (audio.master && !audio.ducked && audio.master.gain.value < 0.99) {
-    ramp(audio.master.gain, 1, 0.3);
+    smooth(audio.master.gain, 1, 0.1);
   }
 }
 
@@ -740,6 +766,19 @@ function cycleRoad() {
   }
 }
 
+function setTraffic(on) {
+  state.traffic = !!on;
+  persist();
+  refreshMenuText();
+  if (state.traffic) {
+    if (state.mode === 'driving') schedulePassBy();
+    announce('أصوات السيارات: مفعّلة');
+  } else {
+    if (passByTimer) { clearTimeout(passByTimer); passByTimer = null; }
+    announce('أصوات السيارات: متوقفة');
+  }
+}
+
 function cycleTime() {
   state.time = state.time === 'day' ? 'night' : 'day';
   persist();
@@ -758,6 +797,11 @@ function refreshMenuText() {
   el.menuKm.textContent = km;
   el.pauseKm.textContent = km;
   el.speechBtn.textContent = 'النطق الصوتي: ' + (state.speech ? 'مفعّل' : 'متوقف');
+  if (el.trafficBtn) {
+    const t = 'أصوات السيارات: ' + (state.traffic ? 'مفعّلة' : 'متوقفة');
+    el.trafficBtn.textContent = t;
+    el.trafficBtn.setAttribute('aria-label', t);
+  }
 }
 
 function unlockIOSAudio() {
@@ -880,6 +924,7 @@ el.start.addEventListener('click', startGame);
 el.menuBtn.addEventListener('click', pauseGame);
 el.resume.addEventListener('click', resumeGame);
 el.quit.addEventListener('click', quitToMenu);
+if (el.trafficBtn) el.trafficBtn.addEventListener('click', () => setTraffic(!state.traffic));
 el.speechBtn.addEventListener('click', () => {
   state.speech = !state.speech;
   persist();
