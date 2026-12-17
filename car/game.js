@@ -106,8 +106,7 @@ const state = {
   road: ROADS[save.road] ? save.road : 'city',
   time: save.time === 'night' ? 'night' : 'day',
   speech: save.speech !== false,
-  traffic: save.traffic !== false,
-  ambience: save.ambience !== false,
+  roadSounds: save.roadSounds !== false,
   engineOn: true,
   vehicle: GARAGE.some(v => v.id === save.vehicle) ? save.vehicle : 'car',
   speed: 0,
@@ -124,7 +123,7 @@ const state = {
 function persist() {
   try {
     localStorage.setItem('cargame.v1', JSON.stringify({
-      road: state.road, time: state.time, speech: state.speech, traffic: state.traffic, ambience: state.ambience, vehicle: state.vehicle, totalKm: state.totalKm
+      road: state.road, time: state.time, speech: state.speech, roadSounds: state.roadSounds, vehicle: state.vehicle, totalKm: state.totalKm
     }));
   } catch (e) { /* private mode */ }
 }
@@ -139,7 +138,7 @@ const el = {
   menuKm: $('menuKm'),
   road: $('btnRoad'), time: $('btnTime'), start: $('btnStart'), loading: $('loading'),
   speed: $('btnSpeed'), engineBtn: $('btnEngine'), gas: $('btnGas'), brake: $('btnBrake'),
-  garage: $('garage'), speechBtn: $('btnSpeech'), trafficBtn: $('btnTraffic'), ambBtn: $('btnAmbience'), live: $('live')
+  garage: $('garage'), speechBtn: $('btnSpeech'), roadBtn: $('btnRoadSounds'), live: $('live')
 };
 
 /* ------------------------------------------------------------------ */
@@ -215,10 +214,18 @@ async function initAudio() {
   const world = ctx.createGain();
   world.gain.value = 1;
   world.connect(master);
-  const ambGain = ctx.createGain();          // the place itself, switchable on its own
-  ambGain.gain.value = state.ambience ? 1 : 0;
-  ambGain.connect(world);
+  const roadGain = ctx.createGain();         // everything that is not his own engine
+  roadGain.gain.value = state.roadSounds ? 1 : 0;
+  roadGain.connect(world);
+  audio.roadGain = roadGain;
+  const ambGain = ctx.createGain();          // the place, inside the road bus
+  ambGain.gain.value = 1;
+  ambGain.connect(roadGain);
   audio.ambGain = ambGain;
+  const trafficGain = ctx.createGain();      // other vehicles, inside the road bus
+  trafficGain.gain.value = 1;
+  trafficGain.connect(roadGain);
+  audio.trafficGain = trafficGain;
 
   const convolver = ctx.createConvolver();
   // one convolution only: the two tunnels differ by the impulse loaded into it
@@ -248,10 +255,10 @@ async function initAudio() {
   // tyres
   const tyresLP = ctx.createBiquadFilter(); tyresLP.type = 'lowpass'; tyresLP.frequency.value = 700;
   const tyresGain = ctx.createGain(); tyresGain.gain.value = 0;
-  tyresLP.connect(tyresGain); tyresGain.connect(world);
+  tyresLP.connect(tyresGain); tyresGain.connect(audio.roadGain);
   const gravelLP = ctx.createBiquadFilter(); gravelLP.type = 'lowpass'; gravelLP.frequency.value = 2400;
   const gravelGain = ctx.createGain(); gravelGain.gain.value = 0;
-  gravelLP.connect(gravelGain); gravelGain.connect(world);
+  gravelLP.connect(gravelGain); gravelGain.connect(audio.roadGain);
   audio.tyresLP = tyresLP; audio.tyresGain = tyresGain;
   audio.gravelLP = gravelLP; audio.gravelGain = gravelGain;
 
@@ -261,7 +268,7 @@ async function initAudio() {
   windSrc.loop = true;
   const windLP = ctx.createBiquadFilter(); windLP.type = 'lowpass'; windLP.frequency.value = 1100;
   const windGain = ctx.createGain(); windGain.gain.value = 0;
-  windSrc.connect(windLP); windLP.connect(windGain); windGain.connect(world);
+  windSrc.connect(windLP); windLP.connect(windGain); windGain.connect(audio.roadGain);
   windSrc.start();
   audio.windSrc = windSrc; audio.windLP = windLP; audio.windGain = windGain;
 
@@ -295,20 +302,17 @@ function loadVehicleEngine() {
   if (!audio.ctx) return;
   const v = vehicleNow();
   const ctx = audio.ctx;
-  const make = (name, dest) => {
-    const src = ctx.createBufferSource();
-    src.buffer = audio.buffers[name];
-    src.loop = true;
-    src.connect(dest);
-    src.start();
-    return src;
-  };
   try {
     if (audio.idleSrc) { audio.idleSrc.stop(); audio.idleSrc.disconnect(); }
     if (audio.driveSrc) { audio.driveSrc.stop(); audio.driveSrc.disconnect(); }
   } catch (e) {}
-  audio.idleSrc = make(v.idle, audio.idleGain);
-  audio.driveSrc = make(v.engine, audio.driveGain);
+  const src = ctx.createBufferSource();
+  src.buffer = audio.buffers[v.engine];
+  src.loop = true;
+  src.connect(audio.idleGain);
+  src.start();
+  audio.idleSrc = src;
+  audio.driveSrc = null;          // one engine, not two: no switch to hear
 }
 
 function startLoops() {
@@ -346,7 +350,7 @@ function playOneShot(name, opts) {
     node.connect(p); node = p;
   }
   node.connect(g);
-  g.connect(audio.world);
+  g.connect(o.bus === 'traffic' ? (audio.trafficGain || audio.world) : audio.world);
   src.start();
 }
 
@@ -473,19 +477,19 @@ function applySection(sec, announceChange) {
 let passByTimer = null;
 function schedulePassBy() {
   if (passByTimer) { clearTimeout(passByTimer); passByTimer = null; }
-  if (!state.traffic) return;
+  if (!state.roadSounds) return;
   const mix = SECTIONS[state.section] || SECTIONS.downtown;
   const [a, b] = mix.passby || [8, 18];
   const delay = (a + Math.random() * (b - a)) * 1000;
   passByTimer = setTimeout(() => {
-    if (state.mode === 'driving') {
+    if (state.mode === 'driving' && state.roadSounds) {
       const v = TRAFFIC[Math.floor(Math.random() * TRAFFIC.length)];
       const pan = (Math.random() * 2 - 1) * 0.85;
-      playOneShot(v.name, { pan, rate: v.rate[0] + Math.random() * (v.rate[1] - v.rate[0]), gain: v.gain + Math.random() * 0.2 });
+      playOneShot(v.name, { pan, rate: v.rate[0] + Math.random() * (v.rate[1] - v.rate[0]), gain: v.gain + Math.random() * 0.2, bus: 'traffic' });
       if (Math.random() < (mix.horn || 0)) {
         setTimeout(() => {
           if (state.mode === 'driving') {
-            playOneShot(Math.random() < 0.6 ? 'horn1' : 'horn2', { pan: pan * 0.9, gain: 0.28 + Math.random() * 0.2 });
+            playOneShot(Math.random() < 0.6 ? 'horn1' : 'horn2', { pan: pan * 0.9, gain: 0.28 + Math.random() * 0.2, bus: 'traffic' });
           }
         }, 400 + Math.random() * 1400);
       }
@@ -549,14 +553,13 @@ function updateAudio() {
   if (!audio.ready) return;
   const s = state.speed, rpm = state.rpm;
 
-  const idleMix = Math.max(0, Math.min(1, 1 - (rpm - 1150) / 1500));
-  const driveMix = Math.max(0, Math.min(1, (rpm - 950) / 1400));
-
+  const rev = Math.max(0, Math.min(1, (rpm - 900) / 3900));
   const alive = state.engineOn ? 1 : 0;
-  smooth(audio.idleGain.gain, alive * (0.30 + idleMix * 0.34), 0.08);
-  smooth(audio.driveGain.gain, alive * driveMix * (0.24 + 0.30 * state.throttle), 0.08);
-  if (audio.idleSrc) audio.idleSrc.playbackRate.value = 0.96 + (rpm - 900) / 3900 * 0.34;
-  if (audio.driveSrc) audio.driveSrc.playbackRate.value = 0.74 + (rpm - 900) / 3900 * 0.62;
+
+  smooth(audio.idleGain.gain, alive * (0.34 + rev * 0.22 + state.throttle * 0.08), 0.08);
+  smooth(audio.driveGain.gain, 0, 0.08);
+  if (audio.idleSrc) audio.idleSrc.playbackRate.value = 0.70 + rev * 0.78;
+  audio.engineLP.frequency.value = 4200 + rev * 4200;
 
   const tyre = 0.05 + (s / 180) * 0.55;
   const gravel = state.surface === 'gravel' ? 1 : 0;
@@ -823,44 +826,13 @@ function cycleRoad() {
   }
 }
 
-function setAmbience(on) {
-  state.ambience = !!on;
+function setRoadSounds(on) {
+  state.roadSounds = !!on;
   persist();
   refreshMenuText();
-  if (audio.ready && audio.ambGain) smooth(audio.ambGain.gain, state.ambience ? 1 : 0, 0.12);
-  announce(state.ambience ? 'أصوات المحيط: مفعّلة' : 'أصوات المحيط: متوقفة');
-}
-
-function setTraffic(on) {
-  state.traffic = !!on;
-  persist();
-  refreshMenuText();
-  if (state.traffic) {
-    if (state.mode === 'driving') schedulePassBy();
-    announce('أصوات السيارات: مفعّلة');
-  } else {
-    if (passByTimer) { clearTimeout(passByTimer); passByTimer = null; }
-    announce('أصوات السيارات: متوقفة');
-  }
-}
-
-function setEngine(on) {
-  if (state.mode !== 'driving') return;
-  if (state.engineOn === on) return;
-  state.engineOn = on;
-  if (audio.ready) {
-    playOneShot(on ? 'engine_start' : 'engine_stop', { gain: 0.85 });
-    if (!on) {
-      ramp(audio.idleGain.gain, 0, 0.35);
-      ramp(audio.driveGain.gain, 0, 0.35);
-    }
-  }
-  if (el.engineBtn) {
-    const t = on ? 'المحرك: شغال' : 'المحرك: مطفأ';
-    el.engineBtn.textContent = t;
-    el.engineBtn.setAttribute('aria-label', t);
-  }
-  announce(on ? 'المحرك: شغال' : 'المحرك: مطفأ');
+  if (audio.ready && audio.roadGain) smooth(audio.roadGain.gain, state.roadSounds ? 1 : 0, 0.1);
+  if (!state.roadSounds && passByTimer) { clearTimeout(passByTimer); passByTimer = null; }
+  announce(state.roadSounds ? 'أصوات الطريق: مفعّلة' : 'أصوات الطريق: متوقفة');
 }
 
 function setVehicle(id) {
@@ -888,19 +860,10 @@ function refreshMenuText() {
   const km = 'المسافة الكلية: ' + kmText(state.totalKm);
   if (el.menuKm) el.menuKm.textContent = km;
   el.speechBtn.textContent = 'النطق الصوتي: ' + (state.speech ? 'مفعّل' : 'متوقف');
-  if (el.trafficBtn) {
-    const t = 'أصوات السيارات: ' + (state.traffic ? 'مفعّلة' : 'متوقفة');
-    el.trafficBtn.textContent = t;
-    el.trafficBtn.setAttribute('aria-label', t);
-  }
-  if (el.garage) {
-    el.garage.value = state.vehicle;
-    el.garage.setAttribute('aria-label', 'الجراش: ' + vehicleNow().name);
-  }
-  if (el.ambBtn) {
-    const m = 'أصوات المحيط: ' + (state.ambience ? 'مفعّلة' : 'متوقفة');
-    el.ambBtn.textContent = m;
-    el.ambBtn.setAttribute('aria-label', m);
+  if (el.roadBtn) {
+    const r = 'أصوات الطريق: ' + (state.roadSounds ? 'مفعّلة' : 'متوقفة');
+    el.roadBtn.textContent = r;
+    el.roadBtn.setAttribute('aria-label', r);
   }
 }
 
@@ -1001,8 +964,7 @@ el.time.addEventListener('click', cycleTime);
 el.start.addEventListener('click', startGame);
 if (el.engineBtn) el.engineBtn.addEventListener('click', () => setEngine(!state.engineOn));
 if (el.garage) el.garage.addEventListener('change', () => setVehicle(el.garage.value));
-if (el.trafficBtn) el.trafficBtn.addEventListener('click', () => setTraffic(!state.traffic));
-if (el.ambBtn) el.ambBtn.addEventListener('click', () => setAmbience(!state.ambience));
+if (el.roadBtn) el.roadBtn.addEventListener('click', () => setRoadSounds(!state.roadSounds));
 el.speechBtn.addEventListener('click', () => {
   state.speech = !state.speech;
   persist();
