@@ -48,11 +48,11 @@ const ROADS = {
   mountain: {
     name: 'طريق جبلي',
     sections: [
-      { id: 'mountain', len: 300 },
-      { id: 'tunnel', len: 240 },
-      { id: 'valley', len: 110 },
-      { id: 'tunnel2', len: 170 },
-      { id: 'mountain', len: 260 }
+      { id: 'mountain', len: 320 },
+      { id: 'tunnel', len: 430 },
+      { id: 'valley', len: 950 },
+      { id: 'tunnel2', len: 400 },
+      { id: 'mountain', len: 300 }
     ]
   }
 };
@@ -96,6 +96,7 @@ const state = {
   time: save.time === 'night' ? 'night' : 'day',
   speech: save.speech !== false,
   traffic: save.traffic !== false,
+  ambience: save.ambience !== false,
   speed: 0,
   throttle: 0,
   brake: 0,
@@ -110,7 +111,7 @@ const state = {
 function persist() {
   try {
     localStorage.setItem('cargame.v1', JSON.stringify({
-      road: state.road, time: state.time, speech: state.speech, traffic: state.traffic, totalKm: state.totalKm
+      road: state.road, time: state.time, speech: state.speech, traffic: state.traffic, ambience: state.ambience, totalKm: state.totalKm
     }));
   } catch (e) { /* private mode */ }
 }
@@ -126,7 +127,7 @@ const el = {
   road: $('btnRoad'), time: $('btnTime'), start: $('btnStart'), loading: $('loading'),
   speed: $('btnSpeed'), gas: $('btnGas'), brake: $('btnBrake'), menuBtn: $('btnMenu'),
   resume: $('btnResume'), road2: $('btnRoad2'), time2: $('btnTime2'),
-  speechBtn: $('btnSpeech'), trafficBtn: $('btnTraffic'), quit: $('btnQuit'), live: $('live'), rotate: $('rotate')
+  speechBtn: $('btnSpeech'), trafficBtn: $('btnTraffic'), ambBtn: $('btnAmbience'), quit: $('btnQuit'), live: $('live'), rotate: $('rotate')
 };
 
 /* ------------------------------------------------------------------ */
@@ -202,6 +203,10 @@ async function initAudio() {
   const world = ctx.createGain();
   world.gain.value = 1;
   world.connect(master);
+  const ambGain = ctx.createGain();          // the place itself, switchable on its own
+  ambGain.gain.value = state.ambience ? 1 : 0;
+  ambGain.connect(world);
+  audio.ambGain = ambGain;
 
   const convolver = ctx.createConvolver();
   // one convolution only: the two tunnels differ by the impulse loaded into it
@@ -258,7 +263,7 @@ async function initAudio() {
   ['city_day', 'city_night', 'night_quiet', 'highway', 'birds', 'crickets', 'tunnel'].forEach(name => {
     const g = ctx.createGain();
     g.gain.value = 0;
-    g.connect(world);
+    g.connect(audio.ambGain || world);
     audio.beds[name] = { gain: g, src: null };
   });
 
@@ -784,6 +789,14 @@ function cycleRoad() {
   }
 }
 
+function setAmbience(on) {
+  state.ambience = !!on;
+  persist();
+  refreshMenuText();
+  if (audio.ready && audio.ambGain) smooth(audio.ambGain.gain, state.ambience ? 1 : 0, 0.12);
+  announce(state.ambience ? 'أصوات المحيط: مفعّلة' : 'أصوات المحيط: متوقفة');
+}
+
 function setTraffic(on) {
   state.traffic = !!on;
   persist();
@@ -819,6 +832,11 @@ function refreshMenuText() {
     const t = 'أصوات السيارات: ' + (state.traffic ? 'مفعّلة' : 'متوقفة');
     el.trafficBtn.textContent = t;
     el.trafficBtn.setAttribute('aria-label', t);
+  }
+  if (el.ambBtn) {
+    const m = 'أصوات المحيط: ' + (state.ambience ? 'مفعّلة' : 'متوقفة');
+    el.ambBtn.textContent = m;
+    el.ambBtn.setAttribute('aria-label', m);
   }
 }
 
@@ -943,6 +961,7 @@ el.menuBtn.addEventListener('click', pauseGame);
 el.resume.addEventListener('click', resumeGame);
 el.quit.addEventListener('click', quitToMenu);
 if (el.trafficBtn) el.trafficBtn.addEventListener('click', () => setTraffic(!state.traffic));
+if (el.ambBtn) el.ambBtn.addEventListener('click', () => setAmbience(!state.ambience));
 el.speechBtn.addEventListener('click', () => {
   state.speech = !state.speech;
   persist();
