@@ -239,14 +239,8 @@ async function initAudio() {
   // engine: idle layer + driving layer through one low-pass
   const engineLP = ctx.createBiquadFilter();
   engineLP.type = 'lowpass';
-  engineLP.frequency.value = 16000;          // open: no muffling on the car itself
-  const engineShelf = ctx.createBiquadFilter();
-  engineShelf.type = 'highshelf';
-  engineShelf.frequency.value = 2500;
-  engineShelf.gain.value = 5;                // presence and top end
-  engineLP.connect(engineShelf);
-  engineShelf.connect(world);
-  audio.engineShelf = engineShelf;
+  engineLP.frequency.value = 5200;
+  engineLP.connect(world);
   const idleGain = ctx.createGain(); idleGain.gain.value = 0; idleGain.connect(engineLP);
   const driveGain = ctx.createGain(); driveGain.gain.value = 0; driveGain.connect(engineLP);
   audio.engineLP = engineLP; audio.idleGain = idleGain; audio.driveGain = driveGain;
@@ -559,8 +553,8 @@ function updateAudio() {
   const driveMix = Math.max(0, Math.min(1, (rpm - 950) / 1400));
 
   const alive = state.engineOn ? 1 : 0;
-  smooth(audio.idleGain.gain, alive * (0.55 + idleMix * 0.45), 0.08);
-  smooth(audio.driveGain.gain, alive * driveMix * (0.55 + 0.40 * state.throttle), 0.08);
+  smooth(audio.idleGain.gain, alive * (0.30 + idleMix * 0.34), 0.08);
+  smooth(audio.driveGain.gain, alive * driveMix * (0.24 + 0.30 * state.throttle), 0.08);
   if (audio.idleSrc) audio.idleSrc.playbackRate.value = 0.96 + (rpm - 900) / 3900 * 0.34;
   if (audio.driveSrc) audio.driveSrc.playbackRate.value = 0.74 + (rpm - 900) / 3900 * 0.62;
 
