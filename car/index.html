@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#08090d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="لعبة السيارة">
+<meta name="mobile-web-app-capable" content="yes">
+<title>لعبة السيارة الحرة</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app">
+
+  <section id="menu" aria-label="القائمة الرئيسية">
+    <h1>لعبة السيارة الحرة</h1>
+    <p id="menuKm" class="status">المسافة الكلية: صفر كيلومتر</p>
+    <div class="choices">
+      <button id="btnRoad" class="choice" aria-label="الطريق: مدينة">الطريق: مدينة</button>
+      <button id="btnTime" class="choice" aria-label="الوقت: نهار">الوقت: نهار</button>
+    </div>
+    <button id="btnStart" class="start">ابدأ</button>
+    <p id="loading" class="loading" hidden>جارٍ التحميل</p>
+  </section>
+
+  <section id="game" hidden>
+    <canvas id="view" aria-hidden="true"></canvas>
+    <div id="controls">
+      <button id="btnSpeed" class="hudBtn speed" aria-label="السرعة: صفر كيلومتر في الساعة">السرعة: صفر</button>
+      <button id="btnBrake" class="pedal brake" aria-label="الفرامل">الفرامل</button>
+      <button id="btnGas" class="pedal gas" aria-label="دواسة البنزين">البنزين</button>
+      <button id="btnMenu" class="hudBtn menu" aria-label="القائمة">القائمة</button>
+    </div>
+    <div id="rotate">
+      <p>لف الموبايل أفقيًا</p>
+    </div>
+  </section>
+
+  <section id="pause" hidden aria-label="القائمة">
+    <h2>القائمة</h2>
+    <p id="pauseKm" class="status">المسافة الكلية: صفر كيلومتر</p>
+    <button id="btnResume" class="choice">استئناف</button>
+    <button id="btnRoad2" class="choice">الطريق: مدينة</button>
+    <button id="btnTime2" class="choice">الوقت: نهار</button>
+    <button id="btnSpeech" class="choice">النطق الصوتي: مفعّل</button>
+    <button id="btnQuit" class="choice">القائمة الرئيسية</button>
+  </section>
+
+  <div id="live" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+</div>
+<script src="game.js"></script>
+</body>
+</html>
