@@ -325,9 +325,14 @@ function announce(text, force) {
     ramp(audio.master.gain, 0.28, 0.12);
     audio.ducked = true;
   }
-  u.onend = u.onerror = () => {
+  const unduck = () => {
     if (audio.ready) { ramp(audio.master.gain, 1, 0.25); audio.ducked = false; }
+    if (announce.timer) { clearTimeout(announce.timer); announce.timer = null; }
   };
+  u.onend = u.onerror = unduck;
+  if (announce.timer) clearTimeout(announce.timer);
+  // some phones never fire onend: never leave the engine ducked
+  announce.timer = setTimeout(unduck, 7000);
   speechSynthesis.speak(u);
 }
 
@@ -755,6 +760,20 @@ function refreshMenuText() {
   el.speechBtn.textContent = 'النطق الصوتي: ' + (state.speech ? 'مفعّل' : 'متوقف');
 }
 
+function unlockIOSAudio() {
+  try {
+    const a = document.createElement('audio');
+    a.setAttribute('playsinline', '');
+    a.setAttribute('webkit-playsinline', '');
+    a.loop = true;
+    a.volume = 0.0001;
+    a.src = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAgD4AAAB9AAACABAAZGF0YQAAAAA=';
+    const p = a.play();
+    if (p && p.catch) p.catch(() => {});
+    window.__silentAudio = a;
+  } catch (e) {}
+}
+
 async function startGame() {
   state.mode = 'driving';
   state.speed = 0; state.rpm = 900; state.travelled = 0;
@@ -770,6 +789,7 @@ async function startGame() {
   try {
     if ('wakeLock' in navigator) navigator.wakeLock.request('screen').catch(() => {});
   } catch (e) {}
+  unlockIOSAudio();
 
   if (!audio.ready) {
     el.loading.hidden = false;
@@ -893,6 +913,7 @@ document.addEventListener('keyup', e => {
 });
 
 document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && audio.ctx && audio.ctx.state === 'suspended') audio.ctx.resume().catch(() => {});
   if (document.hidden) {
     persist();
     if (state.mode === 'driving') pauseGame();
