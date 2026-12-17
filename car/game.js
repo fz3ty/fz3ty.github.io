@@ -108,6 +108,7 @@ const state = {
   speech: save.speech !== false,
   traffic: save.traffic !== false,
   ambience: save.ambience !== false,
+  engineOn: true,
   vehicle: GARAGE.some(v => v.id === save.vehicle) ? save.vehicle : 'car',
   speed: 0,
   throttle: 0,
@@ -137,7 +138,7 @@ const el = {
   menu: $('menu'), game: $('game'), view: $('view'),
   menuKm: $('menuKm'),
   road: $('btnRoad'), time: $('btnTime'), start: $('btnStart'), loading: $('loading'),
-  speed: $('btnSpeed'), gas: $('btnGas'), brake: $('btnBrake'),
+  speed: $('btnSpeed'), engineBtn: $('btnEngine'), gas: $('btnGas'), brake: $('btnBrake'),
   garage: $('garage'), speechBtn: $('btnSpeech'), trafficBtn: $('btnTraffic'), ambBtn: $('btnAmbience'), live: $('live')
 };
 
@@ -515,12 +516,15 @@ function tick(t) {
   lastT = now;
 
   if (state.mode === 'driving') {
-    const accel = state.throttle * 15.0 - state.brake * 34.0;
-    const drag = 0.00042 * state.speed * state.speed + (state.throttle ? 0 : 0.8);
+    const gasOn = state.engineOn ? state.throttle : 0;
+    const accel = gasOn * 15.0 - state.brake * 34.0;
+    const drag = 0.00042 * state.speed * state.speed + (gasOn ? 0 : 0.8);
     state.speed = Math.max(0, Math.min(180, state.speed + (accel - drag) * dt));
 
     const gear = gearFor(state.speed);
-    const targetRpm = 900 + Math.max(0, Math.min(1, (state.speed - gear[0]) / Math.max(1, gear[1] - gear[0]))) * 3900;
+    const targetRpm = state.engineOn
+      ? 900 + Math.max(0, Math.min(1, (state.speed - gear[0]) / Math.max(1, gear[1] - gear[0]))) * 3900
+      : 0;
     state.rpm += (targetRpm - state.rpm) * Math.min(1, dt * 6);
 
     const metres = state.speed / 3.6 * dt;
@@ -554,8 +558,9 @@ function updateAudio() {
   const idleMix = Math.max(0, Math.min(1, 1 - (rpm - 1150) / 1500));
   const driveMix = Math.max(0, Math.min(1, (rpm - 950) / 1400));
 
-  smooth(audio.idleGain.gain, 0.55 + idleMix * 0.45, 0.08);
-  smooth(audio.driveGain.gain, driveMix * (0.55 + 0.40 * state.throttle), 0.08);
+  const alive = state.engineOn ? 1 : 0;
+  smooth(audio.idleGain.gain, alive * (0.55 + idleMix * 0.45), 0.08);
+  smooth(audio.driveGain.gain, alive * driveMix * (0.55 + 0.40 * state.throttle), 0.08);
   if (audio.idleSrc) audio.idleSrc.playbackRate.value = 0.96 + (rpm - 900) / 3900 * 0.34;
   if (audio.driveSrc) audio.driveSrc.playbackRate.value = 0.74 + (rpm - 900) / 3900 * 0.62;
 
@@ -845,6 +850,25 @@ function setTraffic(on) {
   }
 }
 
+function setEngine(on) {
+  if (state.mode !== 'driving') return;
+  if (state.engineOn === on) return;
+  state.engineOn = on;
+  if (audio.ready) {
+    playOneShot(on ? 'engine_start' : 'engine_stop', { gain: 0.85 });
+    if (!on) {
+      ramp(audio.idleGain.gain, 0, 0.35);
+      ramp(audio.driveGain.gain, 0, 0.35);
+    }
+  }
+  if (el.engineBtn) {
+    const t = on ? 'المحرك: شغال' : 'المحرك: مطفأ';
+    el.engineBtn.textContent = t;
+    el.engineBtn.setAttribute('aria-label', t);
+  }
+  announce(on ? 'المحرك: شغال' : 'المحرك: مطفأ');
+}
+
 function setVehicle(id) {
   if (!GARAGE.some(v => v.id === id)) return;
   state.vehicle = id;
@@ -903,6 +927,8 @@ function unlockIOSAudio() {
 async function startGame() {
   state.mode = 'driving';
   state.speed = 0; state.rpm = 900; state.travelled = 0;
+  state.engineOn = true;
+  if (el.engineBtn) { el.engineBtn.textContent = 'المحرك: شغال'; el.engineBtn.setAttribute('aria-label', 'المحرك: شغال'); }
   el.menu.hidden = true; el.game.hidden = false;
   resize();
 
@@ -979,6 +1005,7 @@ holdButton(el.brake, () => {
 el.road.addEventListener('click', cycleRoad);
 el.time.addEventListener('click', cycleTime);
 el.start.addEventListener('click', startGame);
+if (el.engineBtn) el.engineBtn.addEventListener('click', () => setEngine(!state.engineOn));
 if (el.garage) el.garage.addEventListener('change', () => setVehicle(el.garage.value));
 if (el.trafficBtn) el.trafficBtn.addEventListener('click', () => setTraffic(!state.traffic));
 if (el.ambBtn) el.ambBtn.addEventListener('click', () => setAmbience(!state.ambience));
