@@ -122,12 +122,11 @@ function persist() {
 
 const $ = id => document.getElementById(id);
 const el = {
-  menu: $('menu'), game: $('game'), pause: $('pause'), view: $('view'),
-  menuKm: $('menuKm'), pauseKm: $('pauseKm'),
+  menu: $('menu'), game: $('game'), view: $('view'),
+  menuKm: $('menuKm'),
   road: $('btnRoad'), time: $('btnTime'), start: $('btnStart'), loading: $('loading'),
-  speed: $('btnSpeed'), gas: $('btnGas'), brake: $('btnBrake'), menuBtn: $('btnMenu'),
-  resume: $('btnResume'), road2: $('btnRoad2'), time2: $('btnTime2'),
-  speechBtn: $('btnSpeech'), trafficBtn: $('btnTraffic'), ambBtn: $('btnAmbience'), quit: $('btnQuit'), live: $('live'), rotate: $('rotate')
+  speed: $('btnSpeed'), gas: $('btnGas'), brake: $('btnBrake'),
+  speechBtn: $('btnSpeech'), trafficBtn: $('btnTraffic'), ambBtn: $('btnAmbience'), live: $('live')
 };
 
 /* ------------------------------------------------------------------ */
@@ -823,10 +822,8 @@ function refreshMenuText() {
   const timeTxt = 'الوقت: ' + (state.time === 'day' ? 'نهار' : 'ليل');
   el.road.textContent = roadTxt; el.road.setAttribute('aria-label', roadTxt);
   el.time.textContent = timeTxt; el.time.setAttribute('aria-label', timeTxt);
-  el.road2.textContent = roadTxt; el.time2.textContent = timeTxt;
   const km = 'المسافة الكلية: ' + kmText(state.totalKm);
-  el.menuKm.textContent = km;
-  el.pauseKm.textContent = km;
+  if (el.menuKm) el.menuKm.textContent = km;
   el.speechBtn.textContent = 'النطق الصوتي: ' + (state.speech ? 'مفعّل' : 'متوقف');
   if (el.trafficBtn) {
     const t = 'أصوات السيارات: ' + (state.traffic ? 'مفعّلة' : 'متوقفة');
@@ -857,7 +854,7 @@ function unlockIOSAudio() {
 async function startGame() {
   state.mode = 'driving';
   state.speed = 0; state.rpm = 900; state.travelled = 0;
-  el.menu.hidden = true; el.pause.hidden = true; el.game.hidden = false;
+  el.menu.hidden = true; el.game.hidden = false;
   resize();
 
   try {
@@ -895,49 +892,26 @@ async function startGame() {
   persist();
 }
 
-function pauseGame() {
-  if (state.mode !== 'driving') return;
-  state.mode = 'paused';
+function backToStart(announceIt) {
+  if (state.mode === 'menu') return;
+  state.mode = 'menu';
   state.throttle = 0; state.brake = 0;
   el.gas.classList.remove('on'); el.brake.classList.remove('on');
   if (audio.ready) {
     playOneShot('engine_stop', { gain: 0.8 });
-    ramp(audio.world.gain, 0.12, 0.5);
+    ramp(audio.world.gain, 0, 0.5);
     ramp(audio.idleGain.gain, 0, 0.4);
     ramp(audio.driveGain.gain, 0, 0.4);
-  }
-  el.pause.hidden = false;
-  refreshMenuText();
-  announce(SPEECH.pause);
-  persist();
-}
-
-async function resumeGame() {
-  state.mode = 'driving';
-  el.pause.hidden = true;
-  if (audio.ready) {
-    ramp(audio.world.gain, 1, 0.4);
-    playOneShot('engine_start', { gain: 0.7 });
-  }
-  announce(SPEECH.resume);
-}
-
-function quitToMenu() {
-  state.mode = 'menu';
-  el.pause.hidden = true; el.game.hidden = true; el.menu.hidden = false;
-  if (audio.ready) {
-    ramp(audio.world.gain, 0, 0.3);
-    Object.keys(audio.beds).forEach(k => ramp(audio.beds[k].gain.gain, 0, 0.3));
-    ramp(audio.idleGain.gain, 0, 0.3);
-    ramp(audio.driveGain.gain, 0, 0.3);
     ramp(audio.tyresGain.gain, 0, 0.3);
     ramp(audio.gravelGain.gain, 0, 0.3);
     ramp(audio.windGain.gain, 0, 0.3);
   }
-  if (passByTimer) clearTimeout(passByTimer);
+  if (passByTimer) { clearTimeout(passByTimer); passByTimer = null; }
   if ('speechSynthesis' in window) speechSynthesis.cancel();
+  el.game.hidden = true; el.menu.hidden = false;
   refreshMenuText();
   persist();
+  if (announceIt) announce('المسافة الكلية: ' + kmText(state.totalKm));
 }
 
 /* ------------------------------------------------------------------ */
@@ -954,12 +928,7 @@ holdButton(el.brake, () => {
 
 el.road.addEventListener('click', cycleRoad);
 el.time.addEventListener('click', cycleTime);
-el.road2.addEventListener('click', cycleRoad);
-el.time2.addEventListener('click', cycleTime);
 el.start.addEventListener('click', startGame);
-el.menuBtn.addEventListener('click', pauseGame);
-el.resume.addEventListener('click', resumeGame);
-el.quit.addEventListener('click', quitToMenu);
 if (el.trafficBtn) el.trafficBtn.addEventListener('click', () => setTraffic(!state.traffic));
 if (el.ambBtn) el.ambBtn.addEventListener('click', () => setAmbience(!state.ambience));
 el.speechBtn.addEventListener('click', () => {
@@ -980,7 +949,7 @@ document.addEventListener('keydown', e => {
   if (k === 'ArrowUp' || k === 'w' || k === 'W') { state.throttle = 1; el.gas.classList.add('on'); e.preventDefault(); }
   else if (k === 'ArrowDown' || k === 's' || k === 'S') { state.brake = 1; el.brake.classList.add('on'); e.preventDefault(); }
   else if (k === 'Enter') { if (state.mode === 'menu') startGame(); }
-  else if (k === 'Escape' || k === 'm' || k === 'M') { if (state.mode === 'driving') pauseGame(); else if (state.mode === 'paused') resumeGame(); }
+  else if (k === 'Escape') { if (state.mode === 'driving') backToStart(true); }
   else if (k === 'n' || k === 'N') cycleTime();
   else if (k === '1' || k === '2' || k === '3') {
     const order = ['city', 'highway', 'mountain'];
@@ -998,7 +967,7 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden && audio.ctx && audio.ctx.state === 'suspended') audio.ctx.resume().catch(() => {});
   if (document.hidden) {
     persist();
-    if (state.mode === 'driving') pauseGame();
+    if (state.mode === 'driving') backToStart(false);   // coming back lands on the start screen
   }
 });
 window.addEventListener('pagehide', persist);
